@@ -71,9 +71,56 @@ def _retry(fn, attempts: int = 4):
             raise
 
 
+_ALIASES = ("flash", "thinking", "pro", "")
+
+
 def _resolve_model(model: str) -> str:
     # "flash"/"thinking"/"pro" are legacy aliases for the configured default
-    return config.LLM_MODEL if model in ("flash", "thinking", "pro", "") else model
+    return config.LLM_MODEL if model in _ALIASES else model
+
+
+# --- NVIDIA NIM (OpenAI-compatible) -------------------------------------------
+_nv_clients: dict = {}
+
+
+def _nv_client(key: str) -> OpenAI:
+    if key not in _nv_clients:
+        _nv_clients[key] = OpenAI(base_url=config.NVIDIA_BASE, api_key=key, timeout=300.0)
+    return _nv_clients[key]
+
+
+def _use_nvidia() -> bool:
+    return config.resolve_text_backend() == "nvidia" and bool(config.NVIDIA_API_KEYS)
+
+
+def _nv_models(role: str, model: str) -> list[str]:
+    """An explicit model name is used as is; an alias picks the role's chain."""
+    if model not in _ALIASES:
+        return [model]
+    return config.NVIDIA_VISION_MODELS if role == "vision" else config.NVIDIA_TEXT_MODELS
+
+
+def _nv_complete(role: str, model: str, **kwargs):
+    """Try each model of the role's chain (each key, bounded retries) until one answers."""
+    last: Exception | None = None
+    for m in _nv_models(role, model):
+        for key in config.NVIDIA_API_KEYS:
+            try:
+                return _retry(lambda: _nv_client(key).chat.completions.create(model=m, **kwargs), attempts=2)
+            except Exception as e:  # busy, timed out or unavailable: hand over to the next model
+                last = e
+                print(f"[llm] nvidia {m} failed ({str(e)[:120]}); trying next", flush=True)
+    raise RuntimeError(f"all NVIDIA models failed for {role}: {last}")
+
+
+def _complete(role: str, model: str, **kwargs):
+    """One chat completion on the configured backend (litellm gateway or NVIDIA)."""
+    if _use_nvidia():
+        return _nv_complete(role, model, **kwargs)
+    kwargs["model"] = _resolve_model(model)
+    if kwargs["model"].startswith("open"):
+        kwargs["reasoning_effort"] = "none"
+    return client().chat.completions.create(**kwargs)
 
 
 def chat_text(system: str, user: str, model: str = "flash", json_mode: bool = False, timeout: float = 300.0, attempts: int = 4, temperature: float = 0.4) -> str:
@@ -87,12 +134,10 @@ def chat_text(system: str, user: str, model: str = "flash", json_mode: bool = Fa
         if system:
             msgs.append({"role": "system", "content": system})
         msgs.append({"role": "user", "content": user})
-        kwargs = dict(model=_resolve_model(model), messages=msgs, temperature=temperature, max_tokens=8192, timeout=timeout)
-        if kwargs["model"].startswith("open"):
-            kwargs["reasoning_effort"] = "none"
+        kwargs = dict(messages=msgs, temperature=temperature, max_tokens=8192, timeout=timeout)
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
-        r = client().chat.completions.create(**kwargs)
+        r = _complete("text", model, **kwargs)
         return r.choices[0].message.content or ""
 
     return _retry(run, attempts=attempts)
@@ -109,12 +154,10 @@ def chat_vision(system: str, parts: list[dict], model: str = "flash", json_mode:
         if system:
             msgs.append({"role": "system", "content": system})
         msgs.append({"role": "user", "content": parts})
-        kwargs = dict(model=_resolve_model(model), messages=msgs, temperature=0.3, max_tokens=8192, timeout=timeout)
-        if kwargs["model"].startswith("open"):
-            kwargs["reasoning_effort"] = "none"
+        kwargs = dict(messages=msgs, temperature=0.3, max_tokens=8192, timeout=timeout)
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
-        r = client().chat.completions.create(**kwargs)
+        r = _complete("vision", model, **kwargs)
         return r.choices[0].message.content or ""
 
     return _retry(run, attempts=attempts)
@@ -142,14 +185,13 @@ def chat_agent(
         last = i == rounds - 1
 
         def run():
-            kwargs = dict(model=_resolve_model(model), messages=msgs, temperature=0.4, max_tokens=8192, timeout=timeout)
-            if kwargs["model"].startswith("open"):
-                kwargs["reasoning_effort"] = "none"
+            kwargs = dict(messages=msgs, temperature=0.4, max_tokens=8192, timeout=timeout)
             if tools:
                 kwargs["tools"] = tools
                 if last:
                     kwargs["tool_choice"] = "none"
-            return client().chat.completions.create(**kwargs)
+            # its tools hand back asset images, so the agent needs a vision model
+            return _complete("vision", model, **kwargs)
 
         r = _retry(run, attempts=3)
         m = r.choices[0].message
@@ -671,7 +713,10 @@ def generate_image(
     if be == "fal" and config.FAL_KEY:
         return _fal_run(model or config.FAL_T2I_MODEL, _fal_body_t2i(model or config.FAL_T2I_MODEL, prompt, size))
     if be == "cloudflare" and _use_cf():
-        return _cf_generate(prompt, safe_refs, size=size)
+        from . import cf_image
+
+        # FLUX.2 [klein]: at most one reference
+        return cf_image.generate(prompt, size=size, ref=safe_refs[0] if safe_refs else None)
     return _chat_image(prompt, safe_refs, size=size)
 
 
@@ -696,7 +741,9 @@ def edit_image(
             _fal_body_edit(selected_model, prompt, src, size, strength=strength),
         )
     if be == "cloudflare" and _use_cf():
-        return _cf_edit(prompt, src, size, mask_path=mask_path, strength=strength, model=model)
+        from . import cf_image
+
+        return cf_image.edit(prompt, src, size=size, mask_path=mask_path)
     refs: list[str | Path] = [src]
     p = prompt
     if mask_path and Path(mask_path).exists():

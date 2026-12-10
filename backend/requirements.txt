@@ -5,3 +5,4 @@ numpy
 pillow
 python-dotenv
 pydantic
+httpx>=0.27

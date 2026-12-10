@@ -74,16 +74,46 @@ def _res_scale() -> float:
     return _RES_SCALE
 
 # Cloudflare Workers AI (free tier) — fallback image backend
-CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID") or os.getenv("CF_ACCOUNT_ID", "")
-CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN") or os.getenv("CF_KEY", "")
+def cloudflare_credentials() -> list[tuple[str, str]]:
+    """[(token, account_id)], paired by position in comma-separated lists."""
+    toks = [t.strip() for t in (os.getenv("CLOUDFLARE_API_TOKEN") or os.getenv("CF_KEY", "")).split(",") if t.strip()]
+    accs = [a.strip() for a in (os.getenv("CLOUDFLARE_ACCOUNT_ID") or os.getenv("CF_ACCOUNT_ID", "")).split(",") if a.strip()]
+    return list(zip(toks, accs))
+
+
+# several free accounts rotate when one runs out of its daily allocation;
+# the single-account names below are the first pair (CF text/vision calls)
+CLOUDFLARE_CREDENTIALS = cloudflare_credentials()
+CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID = CLOUDFLARE_CREDENTIALS[0] if CLOUDFLARE_CREDENTIALS else ("", "")
+# FLUX.2 [klein] takes one reference image (the layout wireframe) and draws at
+# an exact size; 9b is the stronger, 4b the cheaper (~1/3 the neurons).
+CF_IMAGE_MODEL = os.getenv("CF_IMAGE_MODEL", "@cf/black-forest-labs/flux-2-klein-9b")
 CF_T2I_MODEL = os.getenv("CF_T2I_MODEL", "@cf/black-forest-labs/flux-1-schnell")
 CF_I2I_MODEL = os.getenv("CF_I2I_MODEL", "@cf/runwayml/stable-diffusion-v1-5-inpainting")
 
-# Text/vision agent backend ("litellm" | "gemini" | "cloudflare"; "auto" = first with secrets)
+# Text/vision agent backend ("litellm" | "nvidia" | "gemini" | "cloudflare"; "auto" = first with secrets)
 LLM_TEXT_BACKEND = os.getenv("LLM_TEXT_BACKEND", "auto").lower()
 CF_LLM_TEXT_MODEL = os.getenv("CF_LLM_TEXT_MODEL", "@cf/meta/llama-3.3-70b-instruct-fp8-fast")
 CF_LLM_VISION_MODEL = os.getenv("CF_LLM_VISION_MODEL", "@cf/meta/llama-4-scout-17b-16e-instruct")
 GEMINI_KEY = os.getenv("GEMINI_KEY", "")
+
+
+def _csv(name: str, default: str = "") -> list[str]:
+    return [v.strip() for v in os.getenv(name, default).split(",") if v.strip()]
+
+
+# NVIDIA NIM (free, OpenAI-compatible). Each role is a fallback chain: a busy
+# or failing model hands the call to the next one.
+NVIDIA_BASE = os.getenv("NVIDIA_BASE", "https://integrate.api.nvidia.com/v1")
+NVIDIA_API_KEYS = _csv("NVIDIA_API_KEY")
+# text: planning, copy, layout specs (reasoning matters most; text-only is fine)
+NVIDIA_TEXT_MODELS = _csv(
+    "NVIDIA_TEXT_MODELS", "nvidia/nemotron-3-ultra-550b-a55b,minimaxai/minimax-m3.1-flash"
+)
+# vision: judges and the edit agent (its tools return images)
+NVIDIA_VISION_MODELS = _csv(
+    "NVIDIA_VISION_MODELS", "nvidia/nemotron-3.5-super-vl-120b-a12b,minimaxai/minimax-m3.1-flash"
+)
 GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite")
 GEMINI_VISION_MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash")
 
@@ -93,6 +123,7 @@ def resolve_text_backend() -> str:
     if be == "auto":
         be = (
             "litellm" if LITELLM_KEY
+            else "nvidia" if NVIDIA_API_KEYS
             else "gemini" if GEMINI_KEY
             else "cloudflare" if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN
             else "litellm"
