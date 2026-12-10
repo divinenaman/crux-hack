@@ -1,5 +1,5 @@
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class Brand(BaseModel):
@@ -86,6 +86,16 @@ class Grammar(BaseModel):
     typography: dict[str, str] = {}
     donts: list[str] = []
     palette_refs: list[str] = []  # reference asset ids — examples of the palette in use
+
+    @field_validator("typography", "palette", mode="before")
+    @classmethod
+    def _stringify(cls, v):
+        """Vision models return numbers (e.g. confidence 1.0) where strings are kept."""
+        if isinstance(v, dict):
+            return {str(k): "" if x is None else str(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [cls._stringify(x) if isinstance(x, dict) else x for x in v]
+        return v
 
 
 class CopyBlock(BaseModel):

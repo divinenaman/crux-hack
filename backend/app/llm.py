@@ -81,11 +81,14 @@ def _resolve_model(model: str) -> str:
 
 # --- NVIDIA NIM (OpenAI-compatible) -------------------------------------------
 _nv_clients: dict = {}
+NV_SDK_RETRIES = 0  # retries are ours (_retry + the model chain); the SDK's would multiply the timeout
 
 
 def _nv_client(key: str) -> OpenAI:
     if key not in _nv_clients:
-        _nv_clients[key] = OpenAI(base_url=config.NVIDIA_BASE, api_key=key, timeout=300.0)
+        _nv_clients[key] = OpenAI(
+            base_url=config.NVIDIA_BASE, api_key=key, timeout=config.NVIDIA_TIMEOUT_S, max_retries=NV_SDK_RETRIES
+        )
     return _nv_clients[key]
 
 
@@ -94,8 +97,9 @@ def _use_nvidia() -> bool:
 
 
 def _nv_models(role: str, model: str) -> list[str]:
-    """An explicit model name is used as is; an alias picks the role's chain."""
-    if model not in _ALIASES:
+    """An explicit NIM model id ("vendor/model") is used as is; an alias or a
+    gateway-only name such as "kimi-latest" picks the role's chain."""
+    if model not in _ALIASES and "/" in model:
         return [model]
     return config.NVIDIA_VISION_MODELS if role == "vision" else config.NVIDIA_TEXT_MODELS
 
@@ -103,6 +107,7 @@ def _nv_models(role: str, model: str) -> list[str]:
 def _nv_complete(role: str, model: str, **kwargs):
     """Try each model of the role's chain (each key, bounded retries) until one answers."""
     last: Exception | None = None
+    kwargs["timeout"] = min(float(kwargs.get("timeout") or config.NVIDIA_TIMEOUT_S), config.NVIDIA_TIMEOUT_S)
     for m in _nv_models(role, model):
         for key in config.NVIDIA_API_KEYS:
             try:

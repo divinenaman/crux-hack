@@ -6,3 +6,5 @@ pillow
 python-dotenv
 pydantic
 httpx>=0.27
+python-multipart
+cairosvg

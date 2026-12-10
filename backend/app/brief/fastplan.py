@@ -326,8 +326,6 @@ def plan_cohorts_llm(
                 palette_refs=palette_refs,
             )
         )
-        if coord_notes:
-            out[-1].idea = (out[-1].idea + " · " if out[-1].idea else "") + "colour-coordinated"
     return out
 
 

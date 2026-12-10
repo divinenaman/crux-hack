@@ -110,6 +110,8 @@ NVIDIA_API_KEYS = _csv("NVIDIA_API_KEY")
 NVIDIA_TEXT_MODELS = _csv(
     "NVIDIA_TEXT_MODELS", "nvidia/nemotron-3-ultra-550b-a55b,minimaxai/minimax-m3.1-flash"
 )
+# a hung NIM request is cut off here and the call moves to the next model
+NVIDIA_TIMEOUT_S = float(os.getenv("NVIDIA_TIMEOUT_S", "150"))
 # vision: judges and the edit agent (its tools return images)
 NVIDIA_VISION_MODELS = _csv(
     "NVIDIA_VISION_MODELS", "nvidia/nemotron-3.5-super-vl-120b-a12b,minimaxai/minimax-m3.1-flash"

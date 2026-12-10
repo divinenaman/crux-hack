@@ -72,3 +72,16 @@ def test_auto_picks_nvidia_when_only_its_key_is_set(monkeypatch):
     monkeypatch.setattr(config, "GEMINI_KEY", "")
     monkeypatch.setattr(config, "NVIDIA_API_KEYS", ["nvapi-test"])
     assert config.resolve_text_backend() == "nvidia"
+
+
+def test_a_hung_model_is_cut_off_and_the_sdk_does_not_retry_silently(nv, monkeypatch):
+    monkeypatch.setattr(config, "NVIDIA_TIMEOUT_S", 90.0)
+    llm.chat_text("sys", "hi", timeout=300.0)
+    assert nv.calls[0]["timeout"] == 90.0
+    real = llm.OpenAI(base_url="http://x", api_key="k", max_retries=llm.NV_SDK_RETRIES)
+    assert real.max_retries == 0
+
+
+def test_a_gateway_only_model_name_falls_back_to_the_role_chain(nv):
+    llm.chat_vision("judge", [{"type": "text", "text": "x"}], model="kimi-latest")
+    assert nv.calls[0]["model"] == "big/vl"
