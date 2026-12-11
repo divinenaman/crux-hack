@@ -69,8 +69,9 @@ def test_the_painters_guide_carries_the_art_only(tmp_path, monkeypatch):
     fill.fill_background(b, tmp_path / "bg.png", brand_id="duo", workdir=tmp_path)
     ref = seen["ref"]
     W, H = ref.size
-    assert ref.getpixel((int(0.7 * W), int(0.15 * H))) == (255, 120, 0)  # the art is there
+    r, g_, b_ = ref.getpixel((int(0.7 * W), int(0.15 * H)))
+    assert r > 200 and b_ < 120  # the art's colour is there (as a soft glow, not a copyable shape)
     assert ref.getpixel((int(0.3 * W), int(0.83 * H))) == (0xD9, 0xD9, 0xD9)  # the button is described, not drawn
-    assert "button sits on top at the bottom left" in seen["prompt"]
+    assert "Keep the bottom left plain" in seen["prompt"] and "card" not in seen["prompt"].split("Scene")[0]
     assert ref.getpixel((int(0.1 * W), int(0.1 * H))) == (0xD9, 0xD9, 0xD9)  # no colour-zone block
     assert ref.getpixel((int(0.5 * W), int(0.5 * H))) == (0xD9, 0xD9, 0xD9)  # no text

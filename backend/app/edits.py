@@ -609,6 +609,22 @@ def _container_fill(role: str, fills: dict[str, str]) -> str | None:
     return None
 
 
+def _covering_fill(text, placements) -> str | None:
+    """Fill of a filled shape the text sits inside (a card it was merged into),
+    found by geometry rather than by role name."""
+    from .layout.judge import is_solid
+
+    x, y, w, h = text.rect
+    for q in placements:
+        if q is text or not is_solid(q):
+            continue
+        qx, qy, qw, qh = q.rect
+        inter = max(0.0, min(x + w, qx + qw) - max(x, qx)) * max(0.0, min(y + h, qy + qh) - max(y, qy))
+        if inter >= 0.85 * max(1e-9, w * h):
+            return (q.style or {}).get("fill")
+    return None
+
+
 def judge_wireframe(brief, palette=None) -> list[str]:
     """Deterministic readability judgement of the wireframe (before fill).
 
@@ -626,7 +642,7 @@ def judge_wireframe(brief, palette=None) -> list[str]:
             continue
         st = dict(p.style or {})
         ink = st.get("color") or brand_colors.dark_ink(palette)
-        cont = _container_fill(p.role, shapes)
+        cont = _container_fill(p.role, shapes) or _covering_fill(p, brief.placements)
         if cont and _cr(ink, cont) < 3.0:
             new = _readable_ink(cont, palette)
             st["color"] = new

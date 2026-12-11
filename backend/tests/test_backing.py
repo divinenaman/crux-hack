@@ -78,6 +78,16 @@ def test_the_logo_takes_the_colourway_that_reads_on_the_painted_pixels(tmp_path)
     assert b.slots[0].asset_id == "logo_white"  # the selected-assets sheet shows what ships
 
 
+def test_text_inside_any_filled_card_is_not_measured_against_the_art(tmp_path):
+    rng = np.random.default_rng(3)
+    arr = rng.integers(0, 256, (400, 400, 3))
+    card = Placement(kind="shape", role="body_card", rect=[0.5, 0.5, 0.45, 0.4], style={"fill": "#FFFFFF"})
+    head = text("headline", [0.55, 0.55, 0.35, 0.1], "#4B4B4B")
+    b = make([card, head])
+    assert backing.back_unreadable_text(bg(tmp_path, arr), b, DUO) == []
+    assert head.style["color"] == "#4B4B4B"  # dark ink stays: it reads on the white card
+
+
 def test_a_label_on_its_own_pill_is_not_measured_against_the_art(tmp_path):
     rng = np.random.default_rng(1)
     arr = rng.integers(0, 256, (400, 400, 3))

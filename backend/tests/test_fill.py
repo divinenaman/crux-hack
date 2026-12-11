@@ -67,9 +67,10 @@ def test_the_painter_sees_the_placed_artwork_but_never_text_or_logo(captured, tm
                      Placement(kind="image", role="logo", rect=[0.06, 0.88, 0.25, 0.06], asset_id="logo")]
     fill.fill_background(b, tmp_path / "bg.png", brand_id="duo", workdir=tmp_path)
     ref = captured["ref"]
-    assert ref.getpixel((int(0.75 * 1024), int(0.65 * 1024))) == (255, 120, 0)  # the fire is in the reference
+    r, g_, b_ = ref.getpixel((int(0.75 * 1024), int(0.65 * 1024)))
+    assert r > 200 and b_ < 100  # the fire's colour marks its spot
     assert ref.getpixel((int(0.18 * 1024), int(0.91 * 1024))) == (0xD9, 0xD9, 0xD9)  # the logo is not
-    assert "illustrations shown in input image 0" in captured["prompt"]
+    assert "soft coloured glow is one piece of art" in captured["prompt"]
 
 
 def test_the_painter_is_told_what_sits_on_top_and_where(monkeypatch):
@@ -87,4 +88,4 @@ def test_the_painter_is_told_what_sits_on_top_and_where(monkeypatch):
 
 def test_the_fieldmap_prompt_explains_the_reference(captured, tmp_path):
     fill.fill_background(brief(), tmp_path / "bg.png", workdir=tmp_path)
-    assert "Input image 0 is the layout" in captured["prompt"] and "dark" in captured["prompt"]  # white copy zone
+    assert "Input image 0 marks where the real artwork sits" in captured["prompt"] and "dark" in captured["prompt"]  # white copy zone

@@ -71,7 +71,16 @@ def field_map(brief: Brief, out_path: Path | str, brand_id: str = "") -> str:
             a = catalog.get(p.asset_id)
             if a and a.png and a.kind != "logo":
                 _paste_asset(layer, p, a.png, W, H)
-    im = Image.alpha_composite(Image.new("RGBA", (W, H), FIELDMAP_BASE), layer).convert("RGB")
+    # the art as a soft glow of its own colours: where it sits and what colour it
+    # is, but no crisp shape to copy (shown crisp, the model painted a second
+    # smaller flame peeking out behind the real one; a glow behind art is fine)
+    from PIL import ImageFilter
+
+    blur = max(6, round(min(W, H) * 0.035))
+    glow = layer.filter(ImageFilter.GaussianBlur(blur))
+    alpha = glow.getchannel("A").point(lambda v: min(255, int(v * 1.6)))
+    glow.putalpha(alpha)
+    im = Image.alpha_composite(Image.new("RGBA", (W, H), FIELDMAP_BASE), glow).convert("RGB")
     im.save(out_path)
     return str(out_path)
 
@@ -116,9 +125,8 @@ def _foreground_lines(brief: Brief, brand_id: str = "") -> list[str]:
         )
     for p in brief.placements or []:
         if p.kind == "shape" and str((p.style or {}).get("fill") or "none").lower() not in ("none", "transparent", ""):
-            kind = "button" if "pill" in p.role or "cta" in p.role else "card"
-            lines.append(f"A flat {(p.style or {}).get('fill')} {kind} sits on top at the {_where(p.rect)}: keep that area "
-                         "plain and calm behind it; do not paint a panel, frame or picture there.")
+            # never name the card or button: told 'a white card sits here', the model paints one
+            lines.append(f"Keep the {_where(p.rect)} plain, soft and low-detail.")
     zones: dict[str, set[str]] = {}
     for p in brief.placements or []:
         if p.kind == "text":
@@ -137,10 +145,10 @@ def fieldmap_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
     """Prompt for the fieldmap reference: short, concrete, no coordinates."""
     lines = _scene_lines(brief, grammar) + _foreground_lines(brief, brand_id)
     lines.append(
-        "Input image 0 is the layout. The illustrations shown in input image 0 are the real artwork that "
-        "sits on top of your painting: keep each one exactly where it is, paint the scene around and behind "
-        "it so it belongs there (light, colour and mood in tune with it), and keep the area right around it "
-        "simple. Paint the scene over all the grey and do not keep any grey."
+        "Input image 0 marks where the real artwork sits on top of your painting: each soft coloured glow is "
+        "one piece of art in that colour. Do not paint the art itself and do not paint any object in those "
+        "glows; paint the scene around and behind them so they belong there (light, colour and mood in tune), "
+        "and keep the area right around each one simple. Paint the scene over all the grey and do not keep any grey."
     )
     if grammar and getattr(grammar, "palette", None):
         hexes = ", ".join(f"{p.get('name', '')} {p.get('hex', '')}".strip() for p in grammar.palette[:6])

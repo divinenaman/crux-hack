@@ -48,11 +48,19 @@ def _region(lum: np.ndarray, rect: list[float]) -> np.ndarray:
 
 
 def _has_container(p: Placement, brief: Brief) -> bool:
-    roles = {q.role for q in brief.placements if q.kind == "shape"}
-    base = p.role.replace("text_", "")
-    return bool({f"{base}_pill", f"{base}_bg", f"{base}_card"} & roles) or (
-        base.endswith("_label") and base[: -len("_label")] in roles
-    )
+    """Text sitting on a filled shape reads against that shape, not the art:
+    judged by geometry (any card or pill covering it), not by role names."""
+    from ..layout.judge import is_solid
+
+    for q in brief.placements:
+        if q is p or not is_solid(q):
+            continue
+        qx, qy, qw, qh = q.rect
+        x, y, w, h = p.rect
+        inter = max(0.0, min(x + w, qx + qw) - max(x, qx)) * max(0.0, min(y + h, qy + qh) - max(y, qy))
+        if inter >= 0.85 * max(1e-9, w * h):
+            return True
+    return False
 
 
 def _near(a: list[float], b: list[float], gap: float = JOIN_GAP) -> bool:

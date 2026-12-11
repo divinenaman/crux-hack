@@ -31,3 +31,12 @@ def test_no_fix_leaves_another_brands_colour():
     b = brief("#FFC800", "#FFFFFF")  # yellow on white
     edits.judge_wireframe(b, palette=DUO)
     assert b.placements[0].style["color"] in bc.palette_hexes(DUO)
+
+
+def test_white_text_inside_a_white_card_gets_a_dark_palette_ink():
+    b = Brief(job_id="j", use_case="x", copy=CopyBlock(headline="Hi"), placements=[
+        Placement(kind="shape", role="body_card", rect=[0.5, 0.5, 0.45, 0.4], style={"fill": "#FFFFFF"}),
+        Placement(kind="text", role="sub", rect=[0.55, 0.6, 0.35, 0.05], content="One lesson keeps it alive.",
+                  style={"color": "#FFFFFF"})])
+    edits.judge_wireframe(b, palette=DUO)
+    assert b.placements[1].style["color"] == "#4B4B4B"
