@@ -275,6 +275,13 @@ def failing_text_roles(brief: Brief) -> set[str]:
 
 def _failures(brief: Brief) -> list[tuple[str, tuple[str, ...]]]:
     out: list[tuple[str, tuple[str, ...]]] = []
+    for pill in [p for p in brief.placements if p.kind == "shape" and ("pill" in p.role or "cta" in p.role
+                                                                       or (p.style or {}).get("shape") == "pill")]:
+        for img in brief.placements:
+            if img.kind == "image" and "logo" not in img.role:
+                inter = _cover(pill.rect, img.rect) * img.rect[2] * img.rect[3]
+                if inter > 0.1 * min(pill.rect[2] * pill.rect[3], img.rect[2] * img.rect[3]):
+                    out.append((f"shape {pill.role} runs over image {img.role}", ()))
     for lg in [p for p in brief.placements if p.kind == "image" and "logo" in p.role]:
         for p in brief.placements:
             if p is lg or p.kind == "text":

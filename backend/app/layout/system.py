@@ -30,6 +30,8 @@ CARD_INSET = 0.03
 PILL_PAD_X, PILL_PAD_Y = 0.035, 0.016
 GAP = 0.014  # rhythm unit between stacked blocks
 STACK_BREAK = 0.12  # blocks further apart than this are separate groups
+COPY_BREAK = 0.3  # ...except the copy itself (headline/sub/body/cta): one block unless far apart
+COPY_ROLES = {"headline", "sub", "body", "cta"}
 SCALE = 1.25  # major-third type scale
 MIN_PX = 14
 GROW = 1.25  # a text may grow to this much of its planned box height for the hierarchy
@@ -450,7 +452,8 @@ def _stack(units: list[tuple[Placement, Placement | None]]) -> None:
         for blk in blocks:
             last = _unit_rect(blk[-1])
             same_col = r[0] < last[0] + last[2] and last[0] < r[0] + r[2]
-            if same_col and r[1] - (last[1] + last[3]) < STACK_BREAK:
+            copy = _base(u[0].role) in COPY_ROLES and _base(blk[-1][0].role) in COPY_ROLES
+            if same_col and r[1] - (last[1] + last[3]) < (COPY_BREAK if copy else STACK_BREAK):
                 blk.append(u)
                 break
         else:
@@ -466,6 +469,15 @@ def _stack(units: list[tuple[Placement, Placement | None]]) -> None:
         if bottom > 1 - MARGIN:
             for u in blk:
                 _move_unit(u, (1 - MARGIN) - bottom)
+        # the whole block inside the safe area (a hugging pill can push it out)
+        left = min(_unit_rect(u)[0] for u in blk)
+        right = max(_unit_rect(u)[0] + _unit_rect(u)[2] for u in blk)
+        dx = (1 - MARGIN) - right if right > 1 - MARGIN else MARGIN - left if left < MARGIN else 0.0
+        if dx:
+            for u in blk:
+                for p in u:
+                    if p is not None:
+                        p.rect = [p.rect[0] + dx, p.rect[1], p.rect[2], p.rect[3]]
 
 
 def _one_alignment(blk: list) -> None:
