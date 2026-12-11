@@ -22,7 +22,8 @@ _BG_FORBID = (
     "zero logos, zero watermarks, zero signatures, zero UI labels, zero captions — not even one "
     "character anywhere in the image. The real copy is composited on top in code; any text you "
     "paint will collide with it and ruin the ad. Render ONLY pure visual scene — people, objects, "
-    "textures, light, colour, abstract shapes."
+    "textures, light, colour, abstract shapes. Never draw any brand's mascot or trademarked "
+    "character (the real brand artwork is placed separately); invent generic people and objects."
 )
 
 

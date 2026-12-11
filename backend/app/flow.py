@@ -343,9 +343,11 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
         return job
 
     job.status = "selecting"
-    winner = max(ok, key=lambda v: len(v.brief.placements)) if ok else None
+    from .layout.pick import pick_winner
+
+    winner, why = pick_winner(ok, use_case=job.use_case)
     job.selected = winner.id
-    _log(job, f"selected {winner.id}")
+    _log(job, f"selected {winner.id} — {why[:120]}")
     _trail(job, "select", f"winner: {winner.brief.story[:48] if winner.brief else winner.id}", winner.id, winner.image)
 
     # ── MANIFEST: bg raster + live layers — built instantly, nothing to strip ──

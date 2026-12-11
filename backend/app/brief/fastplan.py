@@ -42,11 +42,11 @@ ANGLES = [
 COMPOSITIONS = [
     (
         "diagonal_tension",
-        "DIAGONAL TENSION — one big mass bleeding toward a corner (hero element or headline), a small distant counterweight opposite; everything rides a single diagonal; the middle band stays open.",
+        "DIAGONAL TENSION — the hero sits large in one corner (it may bleed off the edge); the copy block sits in the opposite corner; the eye travels the diagonal from hero to headline to CTA; the middle stays open.",
     ),
     (
         "editorial_rag",
-        "EDITORIAL RAG — magazine stagger: blocks alternate left and right with wildly different widths and sizes; ragged edges; one narrow type column; a tall element as a vertical spine along one edge.",
+        "EDITORIAL — magazine cover: a huge headline set as the image across the top or down one side, a tall hero beside it, the sub and CTA in one narrow column under the headline; generous margins.",
     ),
     (
         "poster_center",
@@ -54,7 +54,7 @@ COMPOSITIONS = [
     ),
     (
         "collage_scatter",
-        "COLLAGE SCATTER — a playful cluster of 2-3 elements tilted and overlapping in one thirds-zone; headline mid-size breaking INTO the cluster's edge; tiny type counterweight far opposite; one big void.",
+        "COLLAGE — a playful cluster of 2-3 brand elements, slightly tilted and overlapping each other (never the text), in one third of the canvas; the copy block beside it in a calm area; one big void.",
     ),
     (
         "split_world",
@@ -190,17 +190,18 @@ RULES:
 {composition}"""
 
 AD_COMPOSITION = """COMPOSITION — assigned archetype: {comp_name}. {comp_desc}
-7. COMPOSITION IS THE DESIGN. A tidy stack of same-margin blocks is a FAIL — this must SURPRISE the creator and leave them in awe:
-   - SCALE DRAMA: the biggest piece (headline or lead element) spans 40–70% of ONE canvas dimension; the smallest type is 3–5× smaller than the biggest. Never uniform visual weight.
-   - NO MARGIN MONOCULTURE: the three text blocks must NOT share one left edge (or one right edge) — stagger x by >=0.08 between consecutive blocks, and let at least one block use a different align (left/center/right). POSTER CENTER may deliberately centre the statement.
-   - EYE PATH: place masses so the eye travels a designed route (Z, diagonal, spiral) — one big mass balanced by one small DISTANT counterweight, never symmetric halves.
-   - EXACTLY ONE deliberate rule-break is MANDATORY — a design without one FAILS. Pick one:
-     (a) BLEED — one shape or element cropped by the canvas edge (its rect must run past the edge, e.g. x+w > 1.0 or x < 0);
-     (b) OVERLAP — an image/shape sliding under a corner of a text block, or the headline riding over an element edge (glyphs must stay fully readable on their field);
-     (c) TILT — one image or shape gets style "rotation": -14..14 (degrees clockwise; never on text).
-   - POOL OF CALM: one large planned empty region where the painted world breathes — designed negative space, not leftover margins.
-   - LOGO WITH INTENT: a stamp, an anchor, or a scale moment — never a reflex corner tick.
-8. The archetype IS your skeleton — commit to it fully. Set "archetype" to its name. Every design must read as a DIFFERENT design idea, not one template with new words."""
+7. DESIGN FOR THE FEED — it must stop the thumb and read in 3 seconds:
+   - ONE FOCAL POINT: the hero (a person, the product, a big brand element, or a giant headline) owns 35-60% of the canvas. Everything else is clearly secondary.
+   - ONE COPY BLOCK: headline, sub and body sit together as ONE group — same column, same alignment edge, stacked top-down — on a calm area away from the hero's detail. The CTA sits directly under that block (or at the bottom of the same column). Never scatter copy into several corners.
+   - HIERARCHY: the headline is 2-3x the size of every other text; at most 3 text levels; body is optional (<= 18 words). Headline <= 7 words with a hook: a benefit, a number, a challenge or a tension.
+   - EYE PATH: hero -> headline -> CTA, along the archetype's route (Z, diagonal or top-down).
+   - CTA: the highest-contrast small element — a filled pill (shape role "cta_pill") with a short verb label on it.
+   - BREATHING ROOM: >= 30% calm space; nothing readable touches the edges (6% margin).
+   - LOGO: small (12-20% of the width), in a corner or at the end of the eye path, on a calm area.
+   - SHAPES: at most 2, and only to frame, point at or back the content (a pill, a card, a band). Never a ring, line or blob across text.
+   - PEOPLE in the painted scene face or look toward the copy block.
+   - ENERGY: one optional rule-break — the hero bleeding past an edge, or a non-text element tilted (-10..10 deg) — never at the cost of readability.
+8. The archetype is your skeleton — commit to it. Set "archetype" to its name. Every design must be a different idea, not one template with new words."""
 
 
 # Infographic layouts: the data is the hero, so clarity replaces rule-breaking.
