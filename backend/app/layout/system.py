@@ -287,10 +287,69 @@ def _seat_cta_labels(ps: list[Placement]) -> None:
         t.rect = [px + PILL_PAD_X, py + PILL_PAD_Y, max(0.05, pw - 2 * PILL_PAD_X), max(0.02, ph - 2 * PILL_PAD_Y)]
 
 
+CARD_JOIN = 0.03  # cards of one copy block closer than this become one card
+
+
+def _union(a: list[float], b: list[float]) -> list[float]:
+    x0, y0 = min(a[0], b[0]), min(a[1], b[1])
+    x1, y1 = max(a[0] + a[2], b[0] + b[2]), max(a[1] + a[3], b[1] + b[3])
+    return [x0, y0, x1 - x0, y1 - y0]
+
+
+def _overlap_share(inner: list[float], outer: list[float]) -> float:
+    ix, iy, iw, ih = inner
+    ox, oy, ow, oh = outer
+    inter = max(0.0, min(ix + iw, ox + ow) - max(ix, ox)) * max(0.0, min(iy + ih, oy + oh) - max(iy, oy))
+    return inter / max(1e-9, iw * ih)
+
+
+def _tidy_holders(ps: list[Placement]) -> list[Placement]:
+    """Cards are for holding things:
+    - text sitting half on a card goes fully inside it (white copy half on a
+      white card vanished);
+    - cards of one copy block that touch become one card;
+    - a filled shape that ends up holding nothing (an empty 'calendar card'
+      the planner had no asset for, a button without its label) is dropped."""
+    from .judge import is_solid
+
+    cards = [p for p in ps if p.kind == "shape" and is_solid(p) and not _is_pill(p)]
+    for t in [p for p in ps if p.kind == "text" and (p.content or "").strip()]:
+        if any(_inside(t.rect, c.rect, 0.95) for c in cards):
+            continue
+        host = max(cards, key=lambda c: _overlap_share(t.rect, c.rect), default=None)
+        if host is not None and _overlap_share(t.rect, host.rect) >= 0.15:
+            padded = [t.rect[0] - CARD_INSET, t.rect[1] - CARD_INSET / 2, t.rect[2] + 2 * CARD_INSET, t.rect[3] + CARD_INSET]
+            host.rect = _union(host.rect, padded)
+    merged = True
+    while merged:
+        merged = False
+        for i, a in enumerate(cards):
+            for b in cards[i + 1:]:
+                near = _union(a.rect, b.rect)
+                gap_y = max(a.rect[1], b.rect[1]) - min(a.rect[1] + a.rect[3], b.rect[1] + b.rect[3])
+                same_col = min(a.rect[0] + a.rect[2], b.rect[0] + b.rect[2]) - max(a.rect[0], b.rect[0]) > 0
+                if same_col and gap_y < CARD_JOIN:
+                    a.rect = near
+                    cards.remove(b)
+                    ps.remove(b)
+                    merged = True
+                    break
+            if merged:
+                break
+    content = [p for p in ps if p.kind in ("text", "image") and (p.kind == "image" or (p.content or "").strip())]
+    keep = []
+    for p in ps:
+        if p.kind == "shape" and is_solid(p) and not any(_inside(c.rect, p.rect, 0.6) for c in content):
+            continue  # holds nothing
+        keep.append(p)
+    return keep
+
+
 def _apply_once(brief: Brief, brand_id: str, shrink: dict[str, int]) -> Brief:
     W, H = canvas_size(brief.ratio)
     ps = [p.model_copy(deep=True) for p in brief.placements]
     _seat_cta_labels(ps)
+    ps = _tidy_holders(ps)
     texts = [p for p in ps if p.kind == "text" and (p.content or "").strip()]
     shapes = [p for p in ps if p.kind == "shape"]
     container: dict[int, Placement] = {}

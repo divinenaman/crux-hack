@@ -44,13 +44,11 @@ def captured(monkeypatch, tmp_path):
     return seen
 
 
-def test_the_fieldmap_reference_has_no_text_only_the_field_colour(captured, tmp_path):
+def test_the_guide_never_carries_text_or_colour_zone_blocks(captured, tmp_path):
     fill.fill_background(brief(), tmp_path / "bg.png", workdir=tmp_path)
     ref = captured["ref"]
     band = ref.crop((0, 0, 1024, int(0.3 * 1024) - 2))
-    colours = {c for _, c in band.getcolors(1 << 20)}
-    assert colours == {(0x58, 0xCC, 0x02)}  # the headline was not drawn into it
-    assert ref.getpixel((512, 900)) != (0x58, 0xCC, 0x02)  # the open area is not the field
+    assert {c for _, c in band.getcolors(1 << 20)} == {(0xD9, 0xD9, 0xD9)}  # no headline, no green block
 
 
 def test_the_painter_sees_the_placed_artwork_but_never_text_or_logo(captured, tmp_path, monkeypatch):
@@ -89,4 +87,4 @@ def test_the_painter_is_told_what_sits_on_top_and_where(monkeypatch):
 
 def test_the_fieldmap_prompt_explains_the_reference(captured, tmp_path):
     fill.fill_background(brief(), tmp_path / "bg.png", workdir=tmp_path)
-    assert "colour regions" in captured["prompt"]
+    assert "Input image 0 is the layout" in captured["prompt"] and "dark" in captured["prompt"]  # white copy zone

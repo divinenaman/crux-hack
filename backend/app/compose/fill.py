@@ -51,27 +51,27 @@ def field_map(brief: Brief, out_path: Path | str, brand_id: str = "") -> str:
 
     from ..layout.canvas import _brief_size, _rect_px
 
+    from ..layout.canvas import _draw_shape, _paint_color, _paste_asset
+    from ..fidelity.typo import as_int
+
     W, H = _brief_size(brief)
-    im = Image.new("RGB", (W, H), FIELDMAP_BASE)
-    d = ImageDraw.Draw(im)
-    for f in brief.bg_fields or []:
-        col = f.color or _intent_hex(f.intent, "") or ""
-        if not col:
-            continue
-        x, y, w, h = _rect_px(f.rect, W, H)
-        d.rectangle((x, y, x + w - 1, y + h - 1), fill=col)
-    art = [p for p in brief.placements or [] if p.kind == "image" and "logo" not in p.role]
-    if art and brand_id:
+    # the artwork where it will sit. Text, logo, cards and buttons stay out: a
+    # small model copies text as garbled letters and repaints flat shapes as
+    # scenery (a framed picture in a card, a dark slab under a button); they
+    # are described in the prompt and composited on top as their own layers
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    catalog = {}
+    if brand_id:
         from .. import store
-        from ..layout.canvas import _paste_asset
 
         catalog = {a.id: a for a in store.load_catalog(brand_id)}
-        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        for p in art:
+    for p in sorted(brief.placements or [], key=lambda p: {"shape": 0, "image": 1}.get(p.kind, 2)):
+        st = p.style or {}
+        if p.kind == "image" and "logo" not in p.role:
             a = catalog.get(p.asset_id)
             if a and a.png and a.kind != "logo":
                 _paste_asset(layer, p, a.png, W, H)
-        im = Image.alpha_composite(im.convert("RGBA"), layer).convert("RGB")
+    im = Image.alpha_composite(Image.new("RGBA", (W, H), FIELDMAP_BASE), layer).convert("RGB")
     im.save(out_path)
     return str(out_path)
 
@@ -114,6 +114,11 @@ def _foreground_lines(brief: Brief, brand_id: str = "") -> list[str]:
             "keep that area simple and low-detail so it stands out, and make the scene's light, colour and mood "
             f"relate to it (it belongs in this world) without painting another one.{contrast}"
         )
+    for p in brief.placements or []:
+        if p.kind == "shape" and str((p.style or {}).get("fill") or "none").lower() not in ("none", "transparent", ""):
+            kind = "button" if "pill" in p.role or "cta" in p.role else "card"
+            lines.append(f"A flat {(p.style or {}).get('fill')} {kind} sits on top at the {_where(p.rect)}: keep that area "
+                         "plain and calm behind it; do not paint a panel, frame or picture there.")
     zones: dict[str, set[str]] = {}
     for p in brief.placements or []:
         if p.kind == "text":
@@ -135,8 +140,7 @@ def fieldmap_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
         "Input image 0 is the layout. The illustrations shown in input image 0 are the real artwork that "
         "sits on top of your painting: keep each one exactly where it is, paint the scene around and behind "
         "it so it belongs there (light, colour and mood in tune with it), and keep the area right around it "
-        "simple. Flat colour regions are reserved for copy added later: keep each in its exact colour, smooth "
-        "and empty (a soft gradient at most). Paint the scene in the grey area and do not keep any grey."
+        "simple. Paint the scene over all the grey and do not keep any grey."
     )
     if grammar and getattr(grammar, "palette", None):
         hexes = ", ".join(f"{p.get('name', '')} {p.get('hex', '')}".strip() for p in grammar.palette[:6])
