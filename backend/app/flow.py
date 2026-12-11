@@ -4,7 +4,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import config, edits, store
+from . import config, edits, llm, store
 from .brief.cohorts import plan_cohorts
 from .brief.contact import build_contact_sheet
 from .brief.fastplan import plan_cohorts_fast, plan_cohorts_llm
@@ -73,6 +73,10 @@ def _cohort_to_brief(job: Job, c: Cohort) -> Brief:
         bg_fields=c.bg_fields,
         bg_story=c.bg_story,
         palette_refs=c.palette_refs,
+        insight=c.insight,
+        trend=c.trend,
+        copy_zone=c.copy_zone,
+        trajectory=c.trajectory,
     )
     if not brief.placements and brief.zones:
         pl, fl = placements_from_zones(brief.zones, brief.copy)
@@ -137,7 +141,8 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
         cohorts = plan_cohorts(bid, job.use_case, grammar, n=n_var, folder=job.folder)
     else:
         try:
-            cohorts = plan_cohorts_llm(bid, job.use_case, grammar, n=n_var, folder=job.folder)
+            cohorts = plan_cohorts_llm(bid, job.use_case, grammar, n=n_var, folder=job.folder,
+                                       trajectories=config.TRAJECTORIES)
         except Exception as e:
             _log(job, f"LLM design planning failed ({str(e)[:80]}) — local fallback")
         if not cohorts:
@@ -164,7 +169,7 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
 
     def run_variant(i: int, cohort: Cohort) -> Variant:
         vid = f"{job.id}_v{i+1}"
-        variant = Variant(id=vid, prompt=f"{cohort.angle} | {cohort.name}")
+        variant = Variant(id=vid, prompt=f"{cohort.angle} | {cohort.name}", trajectory=cohort.trajectory)
         brief = _cohort_to_brief(job, cohort)
         variant.brief = brief
 
@@ -186,6 +191,26 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
 
         with _lock:
             job.status = "composing"
+
+        # ── BACKGROUND-FIRST: paint the strategy-led scene (no reference, so it is
+        #    clean by construction), then set the layout on its calm areas ──
+        bg = jdir / f"{vid}_bg.png"
+        painted = False
+        if brief.trajectory == "bg":
+            try:
+                from .compose.bgfirst import scene_prompt
+                from .compose.fill import _size_str
+                from .layout import onbg
+
+                prompt = scene_prompt(brief, grammar)
+                bg.write_bytes(llm.generate_image(prompt, size=_size_str(brief.ratio)))
+                brief.placements = onbg.place(str(bg), brief)
+                variant.fill_prompt, variant.ref_image = prompt, ""
+                painted = True
+                _log(job, f"{vid}: background-first — scene painted ({brief.trend or 'no trend'}), layout set on its calm areas")
+            except Exception as e:  # fall back to the layout-first way for this variant
+                _log(job, f"{vid}: background-first failed ({str(e)[:80]}) — layout-first instead")
+                brief.trajectory = variant.trajectory = "layout"
 
         # ── design system (grid, margins, type scale, rhythm, honest sizes), then
         #    hard failures (hidden or overlapping text) fixed, then the system again ──
@@ -222,7 +247,6 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
         )
 
         # ── FILL: the image model paints the whole background from the wireframe ──
-        bg = jdir / f"{vid}_bg.png"
         _log(job, f"{vid}: painting background from wireframe — bg_story: {(brief.bg_story or '')[:60]}")
         def capture_fill_request(prompt: str, reference: str) -> None:
             variant.fill_prompt = prompt
@@ -237,12 +261,16 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
             )
 
         try:
+            if painted:
+                raise _AlreadyPainted
             _, f_prompt, f_ref = fill_background(
                 brief, bg, brand_id=bid, workdir=jdir, on_prepared=capture_fill_request
             )
             variant.fill_prompt = f_prompt
             variant.ref_image = f_ref
             variant.fill_error = ""
+        except _AlreadyPainted:
+            pass  # background-first: the scene is already on disk
         except Exception as e:
             variant.fill_error = str(e)[:500]
             _log(job, f"{vid}: fill failed ({str(e)[:80]}) — flat field fallback")
@@ -354,7 +382,9 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
 
     winner, why = pick_winner(ok, use_case=job.use_case)
     job.selected = winner.id
-    _log(job, f"selected {winner.id} — {why[:120]}")
+    _log(job, f"selected {winner.id} ({winner.trajectory}-first) — {why[:120]}")
+    if len({v.trajectory for v in ok}) > 1 and not why.startswith("judge unavailable"):
+        record_trajectory_result(bid, [v.trajectory for v in ok], winner.trajectory)
     _trail(job, "select", f"winner: {winner.brief.story[:48] if winner.brief else winner.id}", winner.id, winner.image)
 
     # ── MANIFEST: bg raster + live layers — built instantly, nothing to strip ──
@@ -443,6 +473,24 @@ def ensure_finalized(brand_id: str, job_id: str) -> None:
 def run_full(brand_id: str, use_case: str, ratio: str = "1:1", folder: str = "") -> Job:
     job = create_job(brand_id, use_case, ratio, folder=folder)
     return run_job(job.id, brand_id, ratio)
+
+
+class _AlreadyPainted(Exception):
+    """Background-first variants arrive at the fill step with their scene done."""
+
+
+def record_trajectory_result(brand_id: str, entered: list[str], winner: str) -> dict:
+    """Tally runs and wins per trajectory (only when the judge actually chose
+    between both) — the evidence for which way to make this brand's designs."""
+    import json
+
+    path = config.brand_dir(brand_id) / "trajectory_stats.json"
+    stats = json.loads(path.read_text()) if path.exists() else {}
+    for t in set(entered):
+        stats.setdefault(t, {"runs": 0, "wins": 0})["runs"] += 1
+    stats.setdefault(winner, {"runs": 0, "wins": 0})["wins"] += 1
+    path.write_text(json.dumps(stats, indent=1))
+    return stats
 
 
 def variant_draft_id(variant_id: str) -> str:

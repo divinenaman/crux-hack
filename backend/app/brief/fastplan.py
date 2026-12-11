@@ -166,7 +166,8 @@ def _pad_slots(slots: list[SlotFill], brand_id: str, in_cohort: set[str], used: 
 
 DESIGN_SYSTEM = """You are a creative director designing on a BLANK canvas. Your design is a LAYOUT of placed pieces — text, brand elements, shapes — and a brief for the background an image model will paint in the empty space AROUND them.
 Output ONLY JSON:
-{"name": str, "angle": str, "story": str, "idea": str, "color_story": str,
+{"insight": str, "hook": str, "trend": str, "focal": str, "copy_zone": "top"|"bottom"|"left"|"right"|"top left"|"top right"|"bottom left"|"bottom right",
+ "name": str, "angle": str, "story": str, "idea": str, "color_story": str,
  "archetype": str,
  "boldness": "bold"|"balanced"|"simple",
  "copy": {"headline": str, "sub": str, "body": [str], "cta": str},
@@ -174,6 +175,13 @@ Output ONLY JSON:
  "bg_story": str,
  "bg_fields": [{"rect": [x,y,w,h], "intent": str, "color": "#hex", "why": str}],
  "palette_refs": [str]}
+
+STRATEGY FIRST — think like a top creative director before placing anything:
+- insight = the human truth this audience feels right now about the use case (specific, a little funny or tense — what makes them stop scrolling).
+- hook = the one-line idea that turns the insight into the message; the headline delivers it.
+- trend = the current visual trend you commit to, chosen to fit the brand's art style and audience (e.g. claymation 3D, risograph print, Y2K chrome, editorial photo collage, paper cut-out, bold flat vector with grain, retro 70s poster, Swiss grid minimalism, isometric 3D, neo-brutalism, cinematic soft light). Name it precisely.
+- focal = the single thing the eye lands on first.
+- copy_zone = where the scene leaves open, calm space for the copy block; the bg_story must keep that area open and the copy placements sit there.
 
 RULES:
 1. placements = EVERY piece of the final canvas, positioned exactly. Rects are fractions [x,y,w,h] of the canvas. No text-text overlaps; text stays fully inside the canvas (one non-text piece may bleed past an edge — see rule 7).
@@ -284,6 +292,7 @@ def plan_cohorts_llm(
     n: int = 4,
     seed: int | None = None,
     folder: str = "",
+    trajectories: list[str] | None = None,
 ) -> list[Cohort]:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -384,6 +393,10 @@ def plan_cohorts_llm(
                 bg_fields=fields,
                 bg_story=bg_story,
                 palette_refs=palette_refs,
+                insight=str(c.get("insight") or ""),
+                trend=str(c.get("trend") or ""),
+                copy_zone=str(c.get("copy_zone") or ""),
+                trajectory=(trajectories or ["layout"])[i % len(trajectories or ["layout"])],
             )
         )
     return out

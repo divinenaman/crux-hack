@@ -202,7 +202,10 @@ function RunCard({ run, context, onFocus }) {
               {v.pick && <span className="corner-tag">★ winner</span>}
               {focused === v.draft && <span className="corner-tag editing">editing</span>}
             </div>
-            <div className="run-title"><b>{v.variant}</b> {v.text}</div>
+            <div className="run-title">
+              <b>{v.variant}</b> {v.text}
+              {v.trajectory && <span className={`traj ${v.trajectory}`}>{v.trajectory === "bg" ? "background-first" : "layout-first"}</span>}
+            </div>
             <div className="run-steps">
               {STEP_SLOTS.map(([slot, label, help]) => {
                 let im = (v.images || []).find((x) => x.slot === slot || x.caption === label);

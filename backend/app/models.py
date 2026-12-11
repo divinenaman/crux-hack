@@ -166,6 +166,10 @@ class Brief(BaseModel):
     bg_fields: list[BgField] = []  # colour control for the background fill
     bg_story: str = ""  # what the image model paints in the blank space
     palette_refs: list[str] = []  # reference asset ids — palette-in-use examples
+    insight: str = ""  # the human truth the design plays on
+    trend: str = ""  # the current visual trend it commits to
+    copy_zone: str = ""  # where the painting leaves open space for the copy
+    trajectory: str = "layout"  # "layout" (layout, then paint around) | "bg" (paint, then layout on top)
     violations: list[str] = []
 
 
@@ -185,6 +189,10 @@ class Cohort(BaseModel):
     bg_fields: list[BgField] = []
     bg_story: str = ""
     palette_refs: list[str] = []
+    insight: str = ""  # the human truth the design plays on
+    trend: str = ""  # the current visual trend it commits to
+    copy_zone: str = ""  # where the painting leaves open space for the copy
+    trajectory: str = "layout"  # "layout" (layout, then paint around) | "bg" (paint, then layout on top)
 
 
 class CriticItem(BaseModel):
@@ -229,6 +237,7 @@ class Variant(BaseModel):
     id: str
     prompt: str = ""
     image: str = ""
+    trajectory: str = "layout"  # which way it was made: layout-first or background-first
     fill_prompt: str = ""  # the prompt prepared for image-model background generation
     ref_image: str = ""  # the wireframe reference image sent with it
     layout_image: str = ""  # color-corrected layout preview used by the Studio replay

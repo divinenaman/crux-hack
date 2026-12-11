@@ -143,6 +143,12 @@ def resolve_text_backend() -> str:
         )
     return be
 
+# How variants are made, alternated across a job: "layout" (plan the layout,
+# then paint around it) and "bg" (paint a strategy-led scene that leaves room
+# for the copy, then set the layout on its calm areas). Wins are tallied per
+# brand (trajectory_stats.json) so the data can pick the default.
+TRAJECTORIES = [t.strip() for t in os.getenv("TRAJECTORIES", "layout,bg").split(",") if t.strip() in ("layout", "bg")] or ["layout"]
+
 MAX_ASSET_REFS = int(os.getenv("MAX_ASSET_REFS", "2"))
 ASSETS_PER_COMPOSITION = int(os.getenv("ASSETS_PER_COMPOSITION", "4"))  # fixed asset count per design
 MAX_JUDGE_ROUNDS = int(os.getenv("MAX_JUDGE_ROUNDS", "2"))

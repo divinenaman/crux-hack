@@ -124,7 +124,7 @@ def variant_progress(folder: Path, full_id: str, variant=None) -> dict:
     if variant is not None and variant.status == "failed":
         return {"images": images, "final": "", "status": "failed"}
     if variant is not None and variant.status == "done" and variant.image:
-        done = {"images": images, "final": variant.image, "status": "ready"}
+        done = {"images": images, "final": variant.image, "status": "ready", "trajectory": variant.trajectory}
         if variant.brief and variant.brief.copy.headline:  # the headline replaces the concept name
             done["text"] = variant.brief.copy.headline
         return done
