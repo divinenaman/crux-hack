@@ -94,6 +94,15 @@ def test_vision_turns_nemotron_thinking_off_but_text_keeps_it(nv, monkeypatch):
     assert "extra_body" not in text
 
 
+def test_a_rate_limit_waits_and_retries_the_same_model(nv, monkeypatch):
+    waits = []
+    monkeypatch.setattr(llm.time, "sleep", lambda s: waits.append(s))
+    nv.script.extend([RuntimeError("Error code: 429 - Too Many Requests")] * 2 + [reply("ok")])
+    assert llm.chat_vision("judge", [{"type": "text", "text": "x"}]) == "ok"
+    assert [c["model"] for c in nv.calls] == ["big/vl"] * 3
+    assert sum(waits) >= 2 * config.NVIDIA_RATE_WAIT_S
+
+
 def test_a_gateway_only_model_name_falls_back_to_the_role_chain(nv):
     llm.chat_vision("judge", [{"type": "text", "text": "x"}], model="kimi-latest")
     assert nv.calls[0]["model"] == "big/vl"

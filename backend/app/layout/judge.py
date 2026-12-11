@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .. import llm
 from ..brief.placements import bg_hex_for, contrast_ratio, overlaps
-from ..fidelity.typo import fit_text_block, resolve_font_path
+from ..fidelity.typo import as_weight, fit_text_block, resolve_font_path
 from .canvas import DEFAULT_TEXT_COLOR
 from ..models import Brief, CriticItem, CriticReport, Placement
 
@@ -72,7 +72,7 @@ def det_check(brief: Brief) -> list[CriticItem]:
     for t in texts:
         fp = resolve_font_path(str((t.style or {}).get("font") or ""))
         w, h = t.rect[2], t.rect[3]
-        fit = fit_text_block(fp, t.content, max(40.0, w * 1024), max(20.0, h * 1024), weight=int((t.style or {}).get("weight") or 400))
+        fit = fit_text_block(fp, t.content, max(40.0, w * 1024), max(20.0, h * 1024), weight=as_weight((t.style or {}).get("weight")))
         if fit["size"] < MIN_TEXT_PX and len(t.content) > 2:
             small.append(f"{t.role}({fit['size']}px)")
     items.append(_item("text_fit", not small, f"copy too big for its box: {small}" if small else "all copy fits its boxes",

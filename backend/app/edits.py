@@ -578,10 +578,10 @@ def _lum(c: str) -> float:
 
 
 def _cr(a: str, b: str) -> float:
-    """WCAG-style contrast ratio between two hex colours."""
-    la, lb = _lum(a) / 255.0, _lum(b) / 255.0
-    hi, lo = max(la, lb), min(la, lb)
-    return (hi + 0.05) / (lo + 0.05)
+    """WCAG contrast ratio between two hex colours (relative luminance)."""
+    from . import brand_colors
+
+    return brand_colors.contrast(a, b)
 
 
 def _readable_ink(bg: str, palette=None) -> str:
@@ -642,6 +642,8 @@ def judge_wireframe(brief, palette=None) -> list[str]:
             if not fcol or _cr(ink, fcol) >= 3.0:
                 continue
             new = brand_colors.ink_that_reads(fcol, palette)
+            if new and new.upper() == str(ink).upper():
+                continue  # already the best the palette has
             if new:
                 st["color"] = new
                 p.style = st

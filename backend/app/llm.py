@@ -81,7 +81,8 @@ def _resolve_model(model: str) -> str:
 
 # --- NVIDIA NIM (OpenAI-compatible) -------------------------------------------
 _nv_clients: dict = {}
-NV_SDK_RETRIES = 0  # retries are ours (_retry + the model chain); the SDK's would multiply the timeout
+NV_SDK_RETRIES = 0  # retries are ours (rate-limit waits + the model chain); the SDK's would multiply the timeout
+NV_RATE_RETRIES = 3  # a 429 is waited out on the same model this many times
 
 
 def _nv_client(key: str) -> OpenAI:
@@ -116,11 +117,18 @@ def _nv_complete(role: str, model: str, **kwargs):
             # when max_tokens is small) per judge call; looking needs no long thought
             extra = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
         for key in config.NVIDIA_API_KEYS:
-            try:
-                return _retry(lambda: _nv_client(key).chat.completions.create(model=m, **kwargs, **extra), attempts=2)
-            except Exception as e:  # busy, timed out or unavailable: hand over to the next model
-                last = e
-                print(f"[llm] nvidia {m} failed ({str(e)[:120]}); trying next", flush=True)
+            for wait in range(NV_RATE_RETRIES + 1):
+                try:
+                    return _nv_client(key).chat.completions.create(model=m, **kwargs, **extra)
+                except Exception as e:
+                    last = e
+                    if "429" in str(e) and wait < NV_RATE_RETRIES:
+                        # rate limited (parallel jobs): the same model answers after a pause
+                        time.sleep(config.NVIDIA_RATE_WAIT_S * (wait + 1))
+                        continue
+                    # busy, timed out or unavailable: hand over to the next model
+                    print(f"[llm] nvidia {m} failed ({str(e)[:120]}); trying next", flush=True)
+                    break
     raise RuntimeError(f"all NVIDIA models failed for {role}: {last}")
 
 

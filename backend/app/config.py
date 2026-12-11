@@ -119,6 +119,8 @@ NVIDIA_TEXT_MODELS = _csv(
 NVIDIA_TIMEOUT_S = float(os.getenv("NVIDIA_TIMEOUT_S", "150"))
 # text calls plan whole designs with reasoning on: they get longer
 NVIDIA_TEXT_TIMEOUT_S = float(os.getenv("NVIDIA_TEXT_TIMEOUT_S", "300"))
+# a rate-limited (429) call waits this long x attempt before trying the same model again
+NVIDIA_RATE_WAIT_S = float(os.getenv("NVIDIA_RATE_WAIT_S", "10"))
 # vision calls (judges, classification) skip nemotron's reasoning phase: ~4x faster
 NVIDIA_VISION_THINKING = os.getenv("NVIDIA_VISION_THINKING", "0") == "1"
 # vision: judges and the edit agent (its tools return images)

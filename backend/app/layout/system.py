@@ -32,6 +32,11 @@ GAP = 0.014  # rhythm unit between stacked blocks
 STACK_BREAK = 0.12  # blocks further apart than this are separate groups
 SCALE = 1.25  # major-third type scale
 MIN_PX = 14
+GROW = 1.25  # a text may grow to this much of its planned box height for the hierarchy
+# typographic characters fonts often lack -> plain equivalents (else they draw as boxes)
+GLYPH_FALLBACK = {"\u2011": "-", "\u2010": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-",
+                  "\u00a0": " ", "\u2009": " ", "\u202f": " ", "\u200b": "", "\u2018": "'", "\u2019": "'",
+                  "\u201c": '"', "\u201d": '"', "\u2026": "...", "\u00d7": "x"}
 MIN_FRAC = 0.022  # reading copy at least this share of the short side (~22 px on 1024): readable on a phone
 WEIGHT_FLOOR = {"headline": 700, "stat": 700, "cta": 600, "sub": 500, "stat_label": 500, "body": 400, "source": 400}
 MAX_UPSCALE = 1.25  # a raster element may be drawn at most this much larger than its pixels
@@ -107,6 +112,13 @@ def _snap_up(px: float, steps: list[int]) -> int:
     return above[0] if above else steps[-1]
 
 
+def _height_cap(brief: Brief, p: Placement, W: int, H: int) -> int:
+    """Largest size whose wrapped block stays within GROW of the planned box
+    height: the planner allotted that space; growing past it lands on other pieces."""
+    tall = p.model_copy(update={"rect": [p.rect[0], p.rect[1], p.rect[2], p.rect[3] * GROW]})
+    return int(_fit(brief, tall, W, H)["size"])
+
+
 def _word_cap(brief: Brief, p: Placement, W: int) -> int:
     """Largest size at which the longest word still fits the box width."""
     st = p.style or {}
@@ -141,7 +153,7 @@ def _type_sizes(brief: Brief, texts: list[Placement], W: int, H: int) -> dict[st
     for p in texts:
         r = _base(p.role)
         fitted[r] = min(fitted.get(r, 1e9), _fit(brief, p, W, H)["size"])
-        cap[r] = min(cap.get(r, 10**6), _word_cap(brief, p, W))
+        cap[r] = min(cap.get(r, 10**6), _word_cap(brief, p, W), _height_cap(brief, p, W, H))
     size = {r: max(floor if r != "source" else MIN_PX, _snap_down(v, steps)) for r, v in fitted.items()}
     # hierarchy: grow the higher role when its words still fit, else shrink the
     # lower one (never under the phone-readable floor)
@@ -153,6 +165,32 @@ def _type_sizes(brief: Brief, texts: list[Placement], W: int, H: int) -> dict[st
             if size[hi] < k * size[lo]:
                 size[lo] = max(floor, _snap_down(size[hi] / k, steps))
     return size
+
+
+def _drawable(text: str, font_path: str | None) -> str:
+    """Replace characters the font has no glyph for (they render as tofu boxes)."""
+    f = load_font(font_path, 40, 400)
+    try:
+        tofu = f.getmask("\U0010fffd").getbbox(), bytes(f.getmask("\U0010fffd"))
+    except Exception:
+        tofu = None
+    out = []
+    for ch in text:
+        if ch.isascii() or ch == "\n":
+            out.append(ch)
+            continue
+        missing = False
+        if tofu is not None:
+            try:
+                m = f.getmask(ch)
+                missing = (m.getbbox(), bytes(m)) == tofu
+            except Exception:
+                missing = True
+        if missing or ch in GLYPH_FALLBACK and missing:
+            out.append(GLYPH_FALLBACK.get(ch, ""))
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 # ── assets ─────────────────────────────────────────────────────────────────
@@ -217,6 +255,10 @@ def apply(brief: Brief, brand_id: str = "") -> Brief:
         s = container.get(id(t))
         if s is not None and not _is_pill(s):
             t.rect = [s.rect[0] + CARD_INSET, t.rect[1], s.rect[2] - 2 * CARD_INSET, t.rect[3]]
+
+    # 0. characters the font cannot draw become plain equivalents
+    for t in texts:
+        t.content = _drawable(t.content, _font_path(brief, t.style or {}))
 
     # 3. type: display weight floors, then one size per role with a clear hierarchy
     for t in texts:
