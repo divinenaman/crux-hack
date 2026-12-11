@@ -209,3 +209,114 @@ def perfect_layout(brief: Brief, proof_png: str, brand_id: str, rounds: int = 2)
     if best is not current:
         render_layout(best, proof_png, brand_id=brand_id, mode="proof")
     return best, reports
+
+
+# ── hard failures only: things that break the design, not designed rule-breaks ──
+COVER_LIMIT = 0.05  # a piece over more than this share of the lettering hides it
+CARD_PADDING = 0.015  # lettering needs this much room from its card's side edges
+
+
+def _cover(piece: list[float], text: list[float]) -> float:
+    px, py, pw, ph = piece
+    tx, ty, tw, th = text
+    inter = max(0.0, min(px + pw, tx + tw) - max(px, tx)) * max(0.0, min(py + ph, ty + th) - max(py, ty))
+    return inter / max(1e-9, tw * th)
+
+
+def _is_container(piece: Placement, text: Placement) -> bool:
+    """A shape the label sits on (cta on cta_pill, a stat on its card)."""
+    return piece.kind == "shape" and _covers(piece.rect, text.rect, frac=0.9)
+
+
+def ink_rect(t: Placement, brief: Brief) -> list[float]:
+    """Where the glyphs actually land (fractions), laid out exactly as the
+    canvas draws them: fitted size, wrapped lines, vertical centring, align."""
+    from ..fidelity.typo import as_weight, load_font
+    from .canvas import _brief_size, _font_path
+
+    W, H = _brief_size(brief)
+    x, y, w, h = t.rect[0] * W, t.rect[1] * H, t.rect[2] * W, t.rect[3] * H
+    st = t.style or {}
+    fp = _font_path(brief, st)
+    weight = as_weight(st.get("weight"))
+    fit = fit_text_block(fp, t.content, w, h, multiline=True, weight=weight, line_gap=float(st.get("lineHeight") or 1.15))
+    size, lines = fit["size"], fit["lines"] or [t.content]
+    font = load_font(fp, size, weight)
+    line_h = size * fit["line_gap"]
+    block_h = (len(lines) - 1) * line_h + size * 1.05  # as canvas._draw_text lays it out
+    ty = y + max(0.0, (h - block_h) / 2)
+    ink_w = min(w, max(font.getlength(ln) for ln in lines))
+    align = str(st.get("align") or "left")
+    ix = x + (w - ink_w) / 2 if align == "center" else x + w - ink_w if align == "right" else x
+    top = ty + font.getbbox(lines[0])[1]  # glyph extents, not the line box
+    bottom = ty + (len(lines) - 1) * line_h + font.getbbox(lines[-1])[3]
+    return [ix / W, top / H, ink_w / W, max(1.0, bottom - top) / H]
+
+
+def hard_failures(brief: Brief) -> list[str]:
+    """Overlapping glyphs, a piece on the glyphs, copy outside the canvas or too
+    big for its box. Judged on where the ink lands, not the planned boxes, so a
+    corner overlap (the ad rule-break) or stacked boxes that touch do not fail."""
+    out: list[str] = []
+    texts = [p for p in brief.placements if p.kind == "text" and (p.content or "").strip()]
+    ink = {id(t): ink_rect(t, brief) for t in texts}
+    for i, a in enumerate(texts):
+        for b in texts[i + 1:]:
+            if _cover(ink[id(a)], ink[id(b)]) > 0.02:
+                out.append(f"text {a.role} overlaps text {b.role}")
+    for t in texts:
+        x, y, w, h = t.rect
+        if x < 0 or y < 0 or x + w > 1.0 or y + h > 1.0:
+            out.append(f"text {t.role} runs outside the canvas")
+        for p in brief.placements:
+            if p.kind == "text":
+                continue
+            if _is_container(p, t):
+                ix, _, iw, _ = ink[id(t)]
+                if ix - p.rect[0] < CARD_PADDING or p.rect[0] + p.rect[2] - (ix + iw) < CARD_PADDING:
+                    out.append(f"text {t.role} has no padding inside {p.role}")
+                continue
+            c = _cover(p.rect, ink[id(t)])
+            if c > COVER_LIMIT:
+                out.append(f"{p.kind} {p.role} covers {c:.0%} of the {t.role} lettering")
+    for item in det_check(brief):
+        if item.check == "text_fit" and not item.pass_:
+            out.append(item.note)
+    return out
+
+
+def fix_collisions(brief: Brief, catalog: list, rounds: int = 2) -> tuple[Brief, list[str]]:
+    """Reasoning model moves/resizes pieces until no hard failure is left
+    (bounded rounds). Returns the best brief and notes; no failure, no call."""
+    from ..brief.placements import sanitize_fields, sanitize_placements
+
+    notes: list[str] = []
+    current, fails = brief, hard_failures(brief)
+    for _ in range(rounds):
+        if not fails:
+            break
+        payload = {
+            "failures": fails,
+            "copy": current.copy.model_dump(),
+            "placements": [p.model_dump() for p in current.placements],
+            "bg_fields": [f.model_dump() for f in current.bg_fields or []],
+        }
+        try:
+            raw = llm.chat_text(ADJUST_SYSTEM, json.dumps(payload, ensure_ascii=False), model="pro", json_mode=True)
+            data = json.loads(re.sub(r"^```(?:json)?|```$", "", (raw or "").strip(), flags=re.M).strip() or "{}")
+        except (ValueError, RuntimeError) as e:
+            notes.append(f"layout fix unavailable ({str(e)[:60]})")
+            break
+        ps, promoted = sanitize_placements(data.get("placements") or [], current.copy, catalog)
+        if not ps:
+            break
+        fs = sanitize_fields((data.get("bg_fields") or []) + promoted) or current.bg_fields
+        cand = current.model_copy(update={"placements": ps, "bg_fields": fs})
+        new_fails = hard_failures(cand)
+        if len(new_fails) < len(fails):
+            notes.append(f"layout fixed: {'; '.join(fails)[:160]}")
+            current, fails = cand, new_fails
+        else:
+            notes.append("layout fix did not help; kept the plan")
+            break
+    return current, notes

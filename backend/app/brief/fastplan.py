@@ -116,7 +116,11 @@ def _is_element(a) -> bool:
     return True
 
 
-_META_HEADLINE = re.compile(r"^\s*(create|make|generate|design|build|give\s+me|please|now|do|produce|render)\b", re.I)
+_META_HEADLINE = re.compile(
+    r"^\s*(create|make|generate|design|build|give\s+me|please|now|do|produce|render"
+    r"|(an?\s+)?(flyer|poster|infographic|banner|ad|post|social\s+post|brochure|leaflet)s?\b)\b",
+    re.I,
+)
 _GENERIC_HEADLINES = ["Get ahead", "Made for your business", "Do more with less", "Grow with confidence"]
 
 
@@ -226,7 +230,7 @@ INFOGRAPHIC_COMPOSITION = """FORMAT — INFOGRAPHIC. Assigned layout: {comp_name
    - Title = the headline (<= 8 words, what the numbers mean). Optional "sub" one line. A CTA only if the use_case asks for one.
    - Stats read in a clear order (rows left-to-right, or top-to-bottom); align them on a grid: equal card sizes, shared baselines, consistent gaps. No tilt, no bleed on text, no overlaps.
    - Stat numerals are the biggest type after the title (or bigger for BIG NUMBER HERO); labels 3-4x smaller.
-   - Cards: rounded shapes (radius 24+) in light tints or brand colours; each stat's text colour must read on its card.
+   - Cards: rounded shapes (radius 24+) in light tints or brand colours; each stat's text colour must read on its card. Text and icons sit INSIDE their card with >= 0.03 inset from every card edge; an icon never overlaps a numeral or label (give it its own spot: top-right corner or left of the figure).
    - The painted background stays simple: a soft brand-colour scene or gentle illustration around the edges; the stat area stays calm.
 8. Set "archetype" to the layout name."""
 
@@ -247,14 +251,29 @@ def _design_one(use_case: str, elements: list[dict], refs: list[dict], angle: st
     }
     composition = INFOGRAPHIC_COMPOSITION if is_infographic(use_case) else AD_COMPOSITION
     system = DESIGN_SYSTEM.replace("{composition}", composition)
-    raw = llm.chat_text(
-        system.replace("{angle}", angle).replace("{comp_name}", comp[0]).replace("{comp_desc}", comp[1]),
-        json.dumps(payload, ensure_ascii=False),
-        model="pro",
-        json_mode=True,
-        temperature=0.85,  # creative core — brave compositions, not tidy defaults
-    )
-    return _parse(raw) if raw else {}
+    system = system.replace("{angle}", angle).replace("{comp_name}", comp[0]).replace("{comp_desc}", comp[1])
+    for attempt in range(DESIGN_ATTEMPTS):
+        raw = llm.chat_text(
+            system,
+            json.dumps(payload, ensure_ascii=False),
+            model="pro",
+            json_mode=True,
+            temperature=0.85,  # creative core — brave compositions, not tidy defaults
+        )
+        design = _parse(raw) if raw else {}
+        if _usable(design):
+            return design
+        print(f"[plan] concept {comp[0]} attempt {attempt + 1} unusable ({len(raw or '')} chars); asking again", flush=True)
+    return {}
+
+
+DESIGN_ATTEMPTS = 3
+
+
+def _usable(design: dict) -> bool:
+    """A concept the pipeline can build: a headline and placed pieces."""
+    copy = design.get("copy") if isinstance(design, dict) else None
+    return bool(isinstance(copy, dict) and str(copy.get("headline") or "").strip() and design.get("placements"))
 
 
 def plan_cohorts_llm(

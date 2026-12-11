@@ -45,6 +45,20 @@ def test_an_ad_brief_keeps_the_ad_compositions(monkeypatch):
     assert all("rule-break is MANDATORY" in s for s in systems)
 
 
+def test_an_unusable_concept_is_asked_again_not_replaced_by_template_copy(monkeypatch):
+    flame = Asset(id="flame", name="streak flame", kind="charm", png="x.png", cls="element")
+    monkeypatch.setattr(store, "query_assets", lambda *a, **k: [flame])
+    replies = ["", "not json at all", json.dumps(DESIGN)]
+    monkeypatch.setattr(llm, "chat_text", lambda *a, **k: replies.pop(0))
+    out = fastplan.plan_cohorts_llm("duo", "Flyer for the summer streak challenge", Grammar(brand="Duolingo"), n=1)
+    assert out[0].copy.headline == "Five minutes. Every day."
+
+
+def test_a_request_is_never_used_as_the_headline():
+    assert not fastplan._headline("Flyer for Duolingo's summer streak challenge").lower().startswith("flyer")
+    assert not fastplan._headline("Infographic: Duolingo by the numbers").lower().startswith("infographic")
+
+
 def test_the_llm_concept_survives_to_the_cohort(monkeypatch):
     flame = Asset(id="flame", name="streak flame", kind="charm", png="x.png", cls="element")
     monkeypatch.setattr(store, "query_assets", lambda *a, **k: [flame])

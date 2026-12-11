@@ -187,6 +187,18 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
         with _lock:
             job.status = "composing"
 
+        # ── hard layout failures (text hidden or overlapping) fixed before paint ──
+        try:
+            from .layout.judge import fix_collisions
+
+            fixed, notes = fix_collisions(brief, store.load_catalog(bid))
+            if fixed is not brief:
+                brief.placements, brief.bg_fields = fixed.placements, fixed.bg_fields
+            for n in notes:
+                _log(job, f"{vid}: {n}")
+        except Exception as e:  # the plan as drawn is still usable
+            _log(job, f"{vid}: layout fix skipped ({str(e)[:60]})")
+
         # ── WIREFRAME: the pieces, positioned on a plain canvas ──
         proof = jdir / f"{vid}_layout.png"
         # ── readability judgement of the wireframe (before fill) — flag pieces
