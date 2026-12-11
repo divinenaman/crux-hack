@@ -5,9 +5,10 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // CRUX_API overrides the backend origin (e.g. a second server on another port)
     proxy: {
-      "/api": "http://127.0.0.1:8000",
-      "/files": "http://127.0.0.1:8000",
+      "/api": process.env.CRUX_API || "http://127.0.0.1:8000",
+      "/files": process.env.CRUX_API || "http://127.0.0.1:8000",
     },
   },
 });

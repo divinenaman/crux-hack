@@ -30,3 +30,6 @@ workspace/brands/*/assets/
 /tmp/opencode/brandkit/
 backend/.env
 .venv/
+
+# frontend helpers live in frontend/src/lib (the 'lib' rule above is for Python venvs)
+!frontend/src/lib/

@@ -1,0 +1,287 @@
+"""Brand chat: one conversation drives ingest, generation and edits.
+
+A chat is a JSON thread under workspace/brands/<brand>/chats/<id>.json. Each
+message is one of
+  user       — what the person typed (and what they uploaded)
+  assistant  — the agent's reply
+  step       — a pipeline step with images (selected assets, wireframe, fill
+               reference, painted background, designs, refined edits)
+
+The agent (NVIDIA NIM, OpenAI-compatible tool calling via llm.chat_agent) has
+four tools: generate, edit, find_assets and brand_info. Generation and edits
+run in the background; watchers turn the job's trail and drafts into step
+messages as they land, so the thread shows the work as it happens.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import config, store
+
+_locks: dict[str, threading.Lock] = {}
+POLL_S = 2.0
+WATCH_LIMIT_S = 60 * 60  # a stuck job never keeps a watcher alive forever
+
+STAGE_TITLE = {
+    "brief": "Concepts planned",
+    "contact": "Selected brand assets",
+    "layout": "Layout set on the grid",
+    "compose": "Painted and composed",
+    "select": "Winner picked",
+    "manifest": "Editable canvas ready",
+}
+
+
+# ── storage ────────────────────────────────────────────────────────────────
+def _dir(brand_id: str) -> Path:
+    d = config.brand_dir(brand_id) / "chats"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _lock(key: str) -> threading.Lock:
+    return _locks.setdefault(key, threading.Lock())
+
+
+def _path(brand_id: str, chat_id: str) -> Path:
+    safe = "".join(c for c in chat_id if c.isalnum() or c in "-_")
+    return _dir(brand_id) / f"{safe}.json"
+
+
+def create_chat(brand_id: str, title: str = "") -> dict:
+    chat = {"id": uuid.uuid4().hex[:10], "brand_id": brand_id, "title": title or "New chat",
+            "created": time.time(), "context": {}, "messages": []}
+    _path(brand_id, chat["id"]).write_text(json.dumps(chat, indent=1))
+    return chat
+
+
+def load_chat(brand_id: str, chat_id: str) -> dict | None:
+    p = _path(brand_id, chat_id)
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def list_chats(brand_id: str) -> list[dict]:
+    out = []
+    for p in sorted(_dir(brand_id).glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        c = json.loads(p.read_text())
+        out.append({"id": c["id"], "title": c.get("title", ""), "created": c.get("created", 0), "messages": len(c["messages"])})
+    return out
+
+
+def _update(brand_id: str, chat_id: str, fn) -> dict:
+    with _lock(f"{brand_id}/{chat_id}"):
+        chat = load_chat(brand_id, chat_id)
+        if chat is None:
+            raise KeyError(chat_id)
+        fn(chat)
+        _path(brand_id, chat_id).write_text(json.dumps(chat, indent=1))
+        return chat
+
+
+def post(brand_id: str, chat_id: str, role: str, text: str = "", images: list[dict] | None = None, **extra) -> dict:
+    """Append a message; images are [{path, caption}] (workspace paths)."""
+    msg = {"id": uuid.uuid4().hex[:8], "role": role, "text": text, "images": images or [], "ts": time.time(), **extra}
+
+    def add(chat):
+        chat["messages"].append(msg)
+        if role == "user" and chat.get("title") in ("", "New chat") and text:
+            chat["title"] = text[:60]
+
+    _update(brand_id, chat_id, add)
+    return msg
+
+
+def set_context(brand_id: str, chat_id: str, **kv) -> None:
+    _update(brand_id, chat_id, lambda c: c.setdefault("context", {}).update(kv))
+
+
+# ── watchers: pipeline progress → step messages ───────────────────────────
+def _img(path: str, caption: str) -> dict | None:
+    return {"path": path, "caption": caption} if path and Path(path).exists() else None
+
+
+def watch_job(brand_id: str, chat_id: str, job_id: str) -> None:
+    """Post every new trail step, each variant's intermediates, then the result."""
+    seen_trail, seen_variants, t0 = 0, set(), time.time()
+    while time.time() - t0 < WATCH_LIMIT_S:
+        job = store.load_job(brand_id, job_id)
+        if job is None:
+            return
+        for t in job.trail[seen_trail:]:
+            imgs = [i for i in [_img(t.image, t.label)] if i]
+            post(brand_id, chat_id, "step", t.label, imgs, step=STAGE_TITLE.get(t.stage, t.stage.title()),
+                 notes=t.notes[:6], job_id=job_id)
+        seen_trail = len(job.trail)
+        for v in job.variants:
+            if v.status == "done" and v.id not in seen_variants:
+                seen_variants.add(v.id)
+                imgs = [i for i in [_img(v.ref_image, "fill reference (colour fields only)"),
+                                    _img(v.history[0] if v.history else "", "painted background"),
+                                    _img(v.image, "composed design")] if i]
+                post(brand_id, chat_id, "step", f"{v.id.split('_')[-1]}: {v.brief.copy.headline if v.brief else ''}",
+                     imgs, step="Intermediates", job_id=job_id)
+        if job.status in ("done", "failed"):
+            _post_result(brand_id, chat_id, job)
+            return
+        time.sleep(POLL_S)
+
+
+def _post_result(brand_id: str, chat_id: str, job) -> None:
+    if job.status == "failed":
+        post(brand_id, chat_id, "assistant", f"That run failed: {job.error or 'unknown error'}.", job_id=job.id)
+        return
+    imgs = [i for v in job.variants for i in [_img(v.image, ("★ winner · " if v.id == job.selected else "") + v.id.split("_")[-1])] if i]
+    post(brand_id, chat_id, "step", f"{len(imgs)} designs — {job.selected.split('_')[-1]} is the pick. "
+         "Ask me to change anything: copy, colours, layout, background.", imgs, step="Final designs",
+         job_id=job.id, editor=f"/b/{brand_id}/j/{job.id}/e/generated")
+    set_context(brand_id, chat_id, job_id=job.id, draft="generated")
+
+
+def watch_edit(brand_id: str, chat_id: str, job_id: str, n_before: int) -> None:
+    t0 = time.time()
+    while time.time() - t0 < WATCH_LIMIT_S:
+        job = store.load_job(brand_id, job_id)
+        new = [e for e in (job.edits if job else []) if e.id.startswith("edit-")][n_before:]
+        if new and new[-1].status in ("done", "failed"):
+            d = new[-1]
+            if d.status == "failed":
+                post(brand_id, chat_id, "assistant", f"The edit failed: {'; '.join(d.notes)[:200]}", job_id=job_id)
+                return
+            imgs = [i for i in [_img(d.ref_image, "updated fill reference"), _img(d.image, f"refined · {d.id}")] if i]
+            post(brand_id, chat_id, "step", d.instruction, imgs, step="Refined", notes=d.notes[:6], job_id=job_id,
+                 editor=f"/b/{brand_id}/j/{job_id}/e/{d.id}")
+            set_context(brand_id, chat_id, job_id=job_id, draft=d.id)
+            return
+        time.sleep(POLL_S)
+
+
+def watch_ingest(brand_id: str, chat_id: str, state_of) -> None:
+    """state_of() -> the ingest state dict ({running, log, error, result})."""
+    seen, t0 = 0, time.time()
+    while time.time() - t0 < WATCH_LIMIT_S:
+        st = state_of() or {}
+        log = st.get("log", [])
+        if len(log) > seen:
+            post(brand_id, chat_id, "step", "\n".join(log[seen:])[-600:], step="Indexing brand kit")
+            seen = len(log)
+        if st and not st.get("running"):
+            if st.get("error"):
+                post(brand_id, chat_id, "assistant", f"Indexing failed: {st['error'][:200]}")
+            else:
+                assets = [a for a in store.load_catalog(brand_id)][-12:]
+                imgs = [i for a in assets for i in [_img(a.png, f"{a.cls} · {a.name}")] if i]
+                post(brand_id, chat_id, "step", f"{len(store.load_catalog(brand_id))} assets in the catalog.", imgs,
+                     step="Brand kit ready")
+            return
+        time.sleep(POLL_S)
+
+
+# ── the agent ───────────────────────────────────────────────────────────────
+TOOLS = [
+    {"type": "function", "function": {
+        "name": "generate", "description": "Design new marketing visuals (flyer, ad, social post, poster, infographic) for the brand.",
+        "parameters": {"type": "object", "properties": {
+            "brief": {"type": "string", "description": "What to make and what it should say: format, offer, audience, key facts or stats."},
+            "ratio": {"type": "string", "enum": ["1:1", "4:5", "9:16", "16:9"]},
+            "variants": {"type": "integer", "minimum": 1, "maximum": 4}},
+            "required": ["brief"]}}},
+    {"type": "function", "function": {
+        "name": "edit", "description": "Change the current design: copy, colours, sizes, positions, swap or add brand assets, or repaint the background.",
+        "parameters": {"type": "object", "properties": {
+            "instruction": {"type": "string", "description": "The change, in plain words."},
+            "draft": {"type": "string", "description": "Optional draft id to edit; defaults to the latest one."}},
+            "required": ["instruction"]}}},
+    {"type": "function", "function": {
+        "name": "find_assets", "description": "Search the brand's indexed assets (logos, icons, illustrations) and show them.",
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
+    {"type": "function", "function": {
+        "name": "brand_info", "description": "The brand's palette, typography, art style and rules.",
+        "parameters": {"type": "object", "properties": {}}}},
+]
+
+SYSTEM = """You are the design assistant for the brand {brand}. You make marketing visuals by calling tools.
+- To make something new, call generate with a full brief (format, message, facts). Pick a ratio that fits (flyer 4:5, story 9:16, post 1:1, banner 16:9) and 2 variants unless asked.
+- To change the current design, call edit with the change in plain words. Current design: {current}.
+- Use find_assets to show the brand's assets and brand_info for its rules when it helps.
+- Generation takes several minutes; the progress shows up in the chat on its own. After calling a tool, reply in one or two short sentences saying what you started. Do not invent results.
+- If the request is unclear, ask one short question instead of calling a tool."""
+
+
+def _brand_info(brand_id: str) -> str:
+    g = store.load_grammar(brand_id)
+    pal = ", ".join(f"{p.get('name', '')} {p.get('hex', '')}".strip() for p in (g.palette or [])[:8])
+    rules = "; ".join(f"{r.name}: {r.then}" for r in (g.context_rules or [])[:5])
+    return (f"Palette: {pal or 'unknown'}. Typography: {g.typography or {}}. Art style: {g.art_style or 'not set'}. "
+            f"Rules: {rules or 'none'}. Don'ts: {', '.join(g.donts[:6]) or 'none'}.")
+
+
+def search_assets(brand_id: str, query: str) -> list:
+    """Word match over name, kind, tags and meaning, best first ('logos and
+    icons' finds both); no match shows the placeable elements."""
+    words = {w.rstrip("s") for w in query.lower().replace(",", " ").split() if len(w) > 2 and w not in ("and", "the", "show", "brand")}
+    catalog = [a for a in store.load_catalog(brand_id) if a.png and a.kind != "doc"]
+
+    def hits(a) -> int:
+        hay = " ".join([a.name, a.kind, a.semantic, a.cls, *a.tags]).lower()
+        return sum(1 for w in words if w in hay)
+
+    ranked = sorted((a for a in catalog if hits(a)), key=hits, reverse=True)
+    return ranked or [a for a in catalog if a.cls == "element"]
+
+
+def _dispatch(brand_id: str, chat_id: str, starters: dict):
+    def run(name: str, args: dict) -> str:
+        chat = load_chat(brand_id, chat_id) or {}
+        ctx = chat.get("context", {})
+        if name == "generate":
+            brief = str(args.get("brief") or "").strip()
+            if not brief:
+                return "error: a brief is required"
+            ratio = args.get("ratio") if args.get("ratio") in ("1:1", "4:5", "9:16", "16:9") else "4:5"
+            n = max(1, min(4, int(args.get("variants") or 2)))
+            job_id = starters["generate"](brand_id, brief, ratio, n)
+            set_context(brand_id, chat_id, job_id=job_id, draft="")
+            threading.Thread(target=watch_job, args=(brand_id, chat_id, job_id), daemon=True).start()
+            return f"started job {job_id}: {n} variants at {ratio}"
+        if name == "edit":
+            job_id = ctx.get("job_id")
+            if not job_id or not ctx.get("draft"):
+                return "error: there is no finished design to edit yet"
+            parent = str(args.get("draft") or ctx["draft"])
+            job = store.load_job(brand_id, job_id)
+            n_before = len([e for e in job.edits if e.id.startswith("edit-")]) if job else 0
+            starters["edit"](brand_id, job_id, parent, str(args.get("instruction") or ""))
+            threading.Thread(target=watch_edit, args=(brand_id, chat_id, job_id, n_before), daemon=True).start()
+            return f"editing {parent} of {job_id}"
+        if name == "find_assets":
+            hits = search_assets(brand_id, str(args.get("query") or ""))[:8]
+            imgs = [i for a in hits for i in [_img(a.png, a.name)] if i]
+            post(brand_id, chat_id, "step", f"{len(hits)} matching assets", imgs, step="Brand assets")
+            return ", ".join(a.name for a in hits) or "no matching assets"
+        if name == "brand_info":
+            return _brand_info(brand_id)
+        return f"error: unknown tool {name}"
+
+    return run
+
+
+def reply(brand_id: str, chat_id: str, starters: dict) -> None:
+    """Run the agent on the latest user message; post its answer (never raises)."""
+    from . import llm
+
+    try:
+        chat = load_chat(brand_id, chat_id) or {}
+        brand = (store.get_brand(brand_id).name if store.get_brand(brand_id) else "") or brand_id
+        ctx = chat.get("context", {})
+        current = f"job {ctx['job_id']} draft {ctx['draft']}" if ctx.get("draft") else "none yet"
+        turns = [m for m in chat.get("messages", []) if m["role"] in ("user", "assistant") and m.get("text")][-10:]
+        history = "\n".join(f"{m['role']}: {m['text']}" for m in turns)
+        answer = llm.chat_agent(SYSTEM.format(brand=brand, current=current), history, TOOLS,
+                                _dispatch(brand_id, chat_id, starters), max_rounds=4)
+        post(brand_id, chat_id, "assistant", (answer or "Done.").strip())
+    except Exception as e:  # the chat must always answer, even when the model is down
+        post(brand_id, chat_id, "assistant", f"I couldn't reach the model just now ({str(e)[:120]}). Try again in a minute.")

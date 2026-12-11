@@ -440,3 +440,73 @@ def get_asset_file(brand_id: str, asset_id: str):
     if not asset or not Path(asset.png).exists():
         raise HTTPException(404, "asset not found")
     return FileResponse(asset.png)
+
+
+
+# ── brand chat: ingest, generate and edit from one conversation ─────────────
+from . import chat as chat_mod  # noqa: E402
+
+
+class ChatMsgReq(BaseModel):
+    text: str
+
+
+def _start_generate(brand_id: str, brief: str, ratio: str, n: int) -> str:
+    job = flow.create_job(brand_id, brief, ratio, n, "")
+    threading.Thread(target=_run_safe, args=(job.id, brand_id, ratio), daemon=True).start()
+    return job.id
+
+
+def _start_edit(brand_id: str, job_id: str, parent: str, instruction: str) -> None:
+    threading.Thread(target=_edit_safe, args=(brand_id, job_id, parent, instruction), daemon=True).start()
+
+
+CHAT_STARTERS = {"generate": _start_generate, "edit": _start_edit}
+
+
+def _chat_or_404(brand_id: str, chat_id: str) -> dict:
+    c = chat_mod.load_chat(brand_id, chat_id)
+    if c is None:
+        raise HTTPException(404, "chat not found")
+    return c
+
+
+@app.get("/api/brands/{brand_id}/chats")
+def list_chats(brand_id: str):
+    return chat_mod.list_chats(brand_id)
+
+
+@app.post("/api/brands/{brand_id}/chats")
+def new_chat(brand_id: str):
+    if not store.get_brand(brand_id):
+        raise HTTPException(404, "brand not found")
+    return chat_mod.create_chat(brand_id)
+
+
+@app.get("/api/brands/{brand_id}/chats/{chat_id}")
+def get_chat(brand_id: str, chat_id: str, after: int = 0):
+    c = _chat_or_404(brand_id, chat_id)
+    return {**c, "messages": c["messages"][max(0, after):], "total": len(c["messages"])}
+
+
+@app.post("/api/brands/{brand_id}/chats/{chat_id}/messages")
+def chat_message(brand_id: str, chat_id: str, req: ChatMsgReq):
+    _chat_or_404(brand_id, chat_id)
+    text = req.text.strip()[:4000]
+    if not text:
+        raise HTTPException(400, "empty message")
+    chat_mod.post(brand_id, chat_id, "user", text)
+    threading.Thread(target=chat_mod.reply, args=(brand_id, chat_id, CHAT_STARTERS), daemon=True).start()
+    return {"ok": True}
+
+
+@app.post("/api/brands/{brand_id}/chats/{chat_id}/upload")
+async def chat_upload(brand_id: str, chat_id: str, files: list[UploadFile] = File(...)):
+    """Brand kit files dropped into the chat: saved, indexed, progress posted."""
+    _chat_or_404(brand_id, chat_id)
+    names = [Path(f.filename or "").name for f in files]
+    res = await upload_assets(brand_id, files)
+    chat_mod.post(brand_id, chat_id, "user", f"Uploaded {res['files']} file(s): {', '.join(names)[:300]}")
+    threading.Thread(target=chat_mod.watch_ingest,
+                     args=(brand_id, chat_id, lambda: _ingest_state.get(brand_id)), daemon=True).start()
+    return res

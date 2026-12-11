@@ -37,6 +37,7 @@ export default function App({ children }) {
           <Link to="/workflow" style={tabBtn}>workflow</Link>
           {brandId && (
             <>
+              <Link to={`/b/${brandId}/chat`} style={tabBtn}>chat</Link>
               <a href={`/b/${brandId}`} style={tabBtn}>assets</a>
               <a href={`/b/${brandId}/jobs`} style={tabBtn}>jobs</a>
               <a href={`/b/${brandId}/new`} style={tabBtn}>create</a>

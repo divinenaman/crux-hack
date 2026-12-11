@@ -40,5 +40,14 @@ export const api = {
   createEdit: (bid, jid, parent, instruction) => post(`/api/brands/${bid}/jobs/${jid}/edits`, { parent, instruction }),
   edit: (bid, jid, eid) => get(`/api/brands/${bid}/jobs/${jid}/edits/${eid}`),
   refUrl: (bid, assetId) => `/api/brands/${bid}/refs/${assetId}`,
+  chats: (bid) => get(`/api/brands/${bid}/chats`),
+  newChat: (bid) => post(`/api/brands/${bid}/chats`),
+  chat: (bid, cid, after = 0) => get(`/api/brands/${bid}/chats/${cid}?after=${after}`),
+  chatSend: (bid, cid, text) => post(`/api/brands/${bid}/chats/${cid}/messages`, { text }),
+  chatUpload: async (bid, cid, files) => {
+    const fd = new FormData();
+    Array.from(files || []).forEach((f) => fd.append("files", f));
+    return J(await fetch(`/api/brands/${bid}/chats/${cid}/upload`, { method: "POST", body: fd }));
+  },
   fileUrl,
 };

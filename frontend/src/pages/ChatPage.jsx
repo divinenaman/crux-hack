@@ -1,0 +1,197 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, fileUrl } from "../api";
+import { zoomProps } from "../lib/zoom";
+
+const POLL_MS = 1500;
+const SUGGESTIONS = [
+  "Make a flyer for our summer challenge",
+  "Infographic: our product by the numbers",
+  "Show me the brand's logos and icons",
+  "What are the brand rules?",
+];
+
+/** Brand chat: one conversation to ingest, generate and edit. */
+export default function ChatPage() {
+  const { brandId, chatId } = useParams();
+  const navigate = useNavigate();
+  const [chats, setChats] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [error, setError] = useState("");
+  const total = useRef(0);
+
+  const refreshList = useCallback(() => api.chats(brandId).then(setChats).catch(() => {}), [brandId]);
+
+  // land on the latest chat (or a new one)
+  useEffect(() => {
+    if (chatId) return;
+    api.chats(brandId)
+      .then((list) => (list.length ? list[0] : api.newChat(brandId)))
+      .then((c) => navigate(`/b/${brandId}/chat/${c.id}`, { replace: true }))
+      .catch((e) => setError(String(e.message || e)));
+  }, [brandId, chatId, navigate]);
+
+  useEffect(() => {
+    refreshList();
+  }, [refreshList, chatId]);
+
+  // poll the thread for new messages (pipeline steps arrive on their own)
+  useEffect(() => {
+    if (!chatId) return undefined;
+    total.current = 0;
+    setMessages([]);
+    let alive = true;
+    const tick = () =>
+      api.chat(brandId, chatId, total.current)
+        .then((c) => {
+          if (!alive || !c.messages.length) return;
+          total.current = c.total;
+          setMessages((m) => [...m, ...c.messages]);
+        })
+        .catch((e) => alive && setError(String(e.message || e)));
+    tick();
+    const t = setInterval(tick, POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [brandId, chatId]);
+
+  const newChat = () => api.newChat(brandId).then((c) => navigate(`/b/${brandId}/chat/${c.id}`));
+
+  return (
+    <div className="chat-shell">
+      <aside className="chat-side">
+        <div className="chat-brand">{brandId}</div>
+        <button className="chat-new" onClick={newChat}>+ New chat</button>
+        <nav className="chat-list">
+          {chats.map((c) => (
+            <Link key={c.id} to={`/b/${brandId}/chat/${c.id}`} className={c.id === chatId ? "on" : ""}>
+              {c.title || "New chat"}
+            </Link>
+          ))}
+        </nav>
+        <Link className="chat-classic" to={`/b/${brandId}`}>Classic studio →</Link>
+      </aside>
+      <section className="chat-main">
+        <Thread messages={messages} />
+        {error && <div className="chat-error">{error}</div>}
+        {chatId && <Composer brandId={brandId} chatId={chatId} empty={!messages.length} onSent={refreshList} />}
+      </section>
+    </div>
+  );
+}
+
+function Thread({ messages }) {
+  const end = useRef(null);
+  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [messages.length]);
+  const last = messages[messages.length - 1];
+  const thinking = last && last.role === "user";
+  return (
+    <div className="chat-thread">
+      <div className="chat-col">
+        {!messages.length && (
+          <div className="chat-hello">
+            <h2>What should we make?</h2>
+            <p>Describe a flyer, ad or infographic. Drop brand files with the clip to add them to the kit.</p>
+          </div>
+        )}
+        {messages.map((m) => <Message key={m.id} m={m} />)}
+        {thinking && <div className="chat-thinking"><span /><span /><span /></div>}
+        <div ref={end} />
+      </div>
+    </div>
+  );
+}
+
+function Message({ m }) {
+  if (m.role === "user") return <div className="msg user">{m.text}</div>;
+  if (m.role === "assistant") return <div className="msg bot">{m.text}</div>;
+  return (
+    <div className="msg step">
+      <div className="step-head">
+        <span className="step-kind">{m.step}</span>
+        {m.editor && <Link to={m.editor} className="step-open">Open in editor →</Link>}
+      </div>
+      {m.text && <div className="step-text">{m.text}</div>}
+      {!!m.images?.length && (
+        <div className="step-imgs">
+          {m.images.map((im) => (
+            <figure key={im.path}>
+              <img src={fileUrl(im.path)} alt={im.caption} loading="lazy" {...zoomProps(fileUrl(im.path), im.caption)} />
+              <figcaption>{im.caption}</figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
+      {!!m.notes?.length && (
+        <details className="step-notes">
+          <summary>details</summary>
+          <ul>{m.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Composer({ brandId, chatId, empty, onSent }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const file = useRef(null);
+
+  const send = async (value) => {
+    const t = (value ?? text).trim();
+    if (!t || busy) return;
+    setBusy(true);
+    try {
+      await api.chatSend(brandId, chatId, t);
+      setText("");
+      onSent();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const upload = async (files) => {
+    if (!files?.length) return;
+    setBusy(true);
+    try {
+      await api.chatUpload(brandId, chatId, files);
+    } finally {
+      setBusy(false);
+      if (file.current) file.current.value = "";
+    }
+  };
+
+  return (
+    <div className="chat-compose">
+      <div className="chat-col">
+        {empty && (
+          <div className="chat-chips">
+            {SUGGESTIONS.map((s) => <button key={s} onClick={() => send(s)}>{s}</button>)}
+          </div>
+        )}
+        <div className="chat-box">
+          <button className="chat-clip" title="Add brand files" onClick={() => file.current?.click()} disabled={busy}>
+            ＋
+          </button>
+          <input ref={file} type="file" multiple accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden
+                 onChange={(e) => upload(e.target.files)} />
+          <textarea
+            rows={1}
+            value={text}
+            placeholder="Ask for a design, or a change to the current one…"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          <button className="chat-send" onClick={() => send()} disabled={busy || !text.trim()}>↑</button>
+        </div>
+      </div>
+    </div>
+  );
+}

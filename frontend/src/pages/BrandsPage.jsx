@@ -15,7 +15,7 @@ export default function BrandsPage() {
     const bid = id.trim().toLowerCase().replace(/\s+/g, "_");
     if (!bid) return;
     await api.createBrand(bid, id.trim());
-    nav(`/b/${bid}`);
+    nav(`/b/${bid}/chat`);  // a new brand starts in the chat: drop its kit there
   };
 
   return (
@@ -26,7 +26,7 @@ export default function BrandsPage() {
         {brands.map((b) => (
           <Link
             key={b.id}
-            to={`/b/${b.id}`}
+            to={`/b/${b.id}/chat`}
             style={{
               display: "flex",
               justifyContent: "space-between",
