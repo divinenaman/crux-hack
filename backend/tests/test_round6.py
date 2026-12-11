@@ -24,6 +24,28 @@ def test_a_piece_on_the_logo_is_a_hard_failure():
     assert any("logo" in f for f in judge.hard_failures(mk(logo, pill)))
 
 
+def test_the_pass_is_idempotent():
+    card = Placement(kind="shape", role="stat_card", rect=[0.06, 0.4, 0.4, 0.25], style={"fill": "#EEEEEE", "shape": "rect"})
+    b = mk(T("headline", [0.06, 0.06, 0.88, 0.12], "Duolingo by the Numbers"), T("sub", [0.06, 0.2, 0.7, 0.05], "Small habits"),
+           card, T("stat", [0.06, 0.45, 0.4, 0.1], "100M+"), T("stat_label", [0.06, 0.56, 0.4, 0.05], "Monthly learners"))
+    once = system.apply(b)
+    twice = system.apply(system.apply(once))
+    assert [p.style.get("size") for p in once.placements] == [p.style.get("size") for p in twice.placements]
+    for a, c in zip(once.placements, twice.placements):
+        assert all(abs(u - v) < 0.002 for u, v in zip(a.rect, c.rect))
+
+
+def test_type_is_not_stepped_down_when_that_does_not_help(monkeypatch):
+    from app.layout import judge as j
+
+    monkeypatch.setattr(j, "failing_text_roles", lambda b: {"stat"})  # a failure shrinking cannot fix
+    monkeypatch.setattr(j, "hard_failures", lambda b: ["text stat has no padding inside card"])
+    b = mk(T("stat", [0.1, 0.4, 0.4, 0.12], "100M+"))
+    free = system._apply_once(b, "", {})
+    out = system.apply(b)
+    assert out.placements[0].style["size"] == free.placements[0].style["size"]
+
+
 def test_a_blocked_logo_moves_to_a_free_corner_at_its_size():
     logo = Placement(kind="image", role="logo", rect=[0.6, 0.86, 0.3, 0.06], asset_id="logo")
     pill = Placement(kind="shape", role="cta_pill", rect=[0.45, 0.85, 0.3, 0.08], style={"fill": "#FF4B4B", "shape": "pill"})

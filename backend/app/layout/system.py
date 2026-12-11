@@ -149,12 +149,22 @@ def _type_sizes(brief: Brief, texts: list[Placement], W: int, H: int) -> dict[st
     steps = _steps(S)
     floor = max(MIN_PX, round(S * MIN_FRAC))
     fitted: dict[str, float] = {}
+    given: dict[str, int] = {}
     cap: dict[str, int] = {}
     for p in texts:
         r = _base(p.role)
-        fitted[r] = min(fitted.get(r, 1e9), _fit(brief, p, W, H)["size"])
+        # a size already set (by an earlier pass, or the planner) is the intent and
+        # is kept exactly: re-fitting a box tightened to its text, or re-snapping a
+        # capped size, would drift the type on every pass
+        g = int((p.style or {}).get("size") or 0)
+        if g:
+            given[r] = min(given.get(r, 10**6), g)
+        else:
+            fitted[r] = min(fitted.get(r, 1e9), _fit(brief, p, W, H)["size"])
         cap[r] = min(cap.get(r, 10**6), _word_cap(brief, p, W), _height_cap(brief, p, W, H))
     size = {r: max(floor if r != "source" else MIN_PX, _snap_down(v, steps)) for r, v in fitted.items()}
+    for r, g in given.items():
+        size[r] = max(floor if r != "source" else MIN_PX, min(g, size.get(r, g)))
     # hierarchy: grow the higher role when its words still fit, else shrink the
     # lower one (never under the phone-readable floor)
     for _ in range(2):
@@ -229,19 +239,35 @@ MAX_STEPDOWN = 4  # type steps a role may give up to clear a collision
 def apply(brief: Brief, brand_id: str = "") -> Brief:
     """Set the plan on the system; where lettering still collides, step the
     roles involved down the type scale and set it again (code only, bounded)."""
-    from .judge import failing_text_roles
+    from . import judge
 
     shrink: dict[str, int] = {}
-    out = _apply_once(brief, brand_id, shrink)
+    best = _apply_once(brief, brand_id, shrink)
+    best_n = _failure_score(judge.hard_failures(best))
     for _ in range(MAX_STEPDOWN):
-        roles = {_base(r) for r in failing_text_roles(out)}
+        roles = {_base(r) for r in judge.failing_text_roles(best)}
         movable = {r for r in roles if shrink.get(r, 0) < MAX_STEPDOWN}
-        if not movable:
+        if not movable or best_n == 0:
             break
-        for r in movable:
-            shrink[r] = shrink.get(r, 0) + 1
-        out = _apply_once(brief, brand_id, shrink)
-    return out
+        trial = {**shrink, **{r: shrink.get(r, 0) + 1 for r in movable}}
+        cand = _apply_once(brief, brand_id, trial)
+        n = _failure_score(judge.hard_failures(cand))
+        if n >= best_n - 1e-9:
+            break  # smaller type does not clear it: keep the readable sizes
+        best, best_n, shrink = cand, n, trial
+    return best
+
+
+def _failure_score(fails: list[str]) -> float:
+    """How bad the failures are: a covered share counts as that share, any
+    other failure as 1 — so a step that shrinks an overlap counts as progress."""
+    import re
+
+    score = 0.0
+    for f in fails:
+        m = re.search(r"covers (\d+)%", f)
+        score += int(m.group(1)) / 100 if m else 1.0
+    return score
 
 
 def _apply_once(brief: Brief, brand_id: str, shrink: dict[str, int]) -> Brief:
