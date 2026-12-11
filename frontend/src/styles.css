@@ -250,3 +250,11 @@ input, textarea, select { font-family: inherit; }
 .run-edit { border: 1px solid #0b1a3a; background: #fff; color: #0b1a3a; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .run-edit.on, .run-edit:hover { background: #0b1a3a; color: #fff; }
 .run-wait { font-size: 12px; color: #9aa6bd; }
+
+/* slots waiting for their step */
+.slot-wait { height: 54px; border-radius: 6px; border: 1px dashed #d5dcea;
+  background: linear-gradient(90deg, #f3f5fa 0%, #e8ecf4 50%, #f3f5fa 100%); background-size: 200% 100%; animation: slot-shimmer 1.4s infinite linear; }
+.slot-wait.big { height: auto; aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center; }
+.slot-wait.big span { font-size: 12px; color: #6b7891; background: rgba(255,255,255,.8); padding: 4px 10px; border-radius: 999px; }
+.slot-wait.failed { animation: none; background: #fff4f2; border-color: #f3c7c0; }
+@keyframes slot-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }

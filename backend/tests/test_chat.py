@@ -78,29 +78,45 @@ def test_the_model_being_down_still_gets_an_answer(ws, monkeypatch):
     assert "couldn't reach the model" in chat.load_chat("duo", c["id"])["messages"][-1]["text"]
 
 
-def test_each_variant_lands_as_one_card_with_assets_layout_and_final(ws, monkeypatch):
+def test_variant_slots_fill_in_as_each_step_lands(ws):
+    folder = ws / "job"
+    folder.mkdir()
+    st = chat.variant_progress(folder, "job_9_v1")
+    assert st == {"images": [], "final": "", "status": "planning"}
+    png(folder / "job_9_v1_contact.png")
+    png(folder / "job_9_v1_layout.png")
+    st = chat.variant_progress(folder, "job_9_v1")
+    assert [i["slot"] for i in st["images"]] == ["assets", "layout"] and st["status"] == "preparing the painter"
+    png(folder / "job_9_v1_bg_wire.png")
+    png(folder / "job_9_v1_design.png")
+    st = chat.variant_progress(folder, "job_9_v1")  # a composite on disk is not final until the variant is done
+    assert st["final"] == "" and st["status"] == "painting the background"
+    done = Variant(id="job_9_v1", status="done", image=str(folder / "job_9_v1_design.png"))
+    assert chat.variant_progress(folder, "job_9_v1", done)["final"].endswith("job_9_v1_design.png")
+
+
+def test_a_run_shows_its_variant_cards_as_soon_as_concepts_are_planned(ws, monkeypatch):
     from app import flow
 
     monkeypatch.setattr(flow, "ensure_variant_drafts", lambda b, j: None)
     c = chat.create_chat("duo")
-    d = ws / "imgs"
-    d.mkdir()
     job = Job(id="job_9", brand_id="duo", status="done", selected="job_9_v2",
-              trail=[TrailItem(stage="brief", label="layout specs locked", notes=["Streak hero", "Calm study"])],
-              variants=[Variant(id=f"job_9_v{i}", status="done", image=png(d / f"job_9_v{i}_design.png"))
-                        for i in (1, 2)])
+              trail=[TrailItem(stage="brief", label="layout specs locked", notes=["Streak hero [gain]", "Calm study [proof]"])])
+    folder = store.job_dir("duo", "job_9")
     for i in (1, 2):
-        png(d / f"job_9_v{i}_contact.png")
-        png(d / f"job_9_v{i}_layout.png")
+        png(folder / f"job_9_v{i}_contact.png")
+        png(folder / f"job_9_v{i}_layout.png")
+    job.variants = [Variant(id=f"job_9_v{i}", status="done", image=png(folder / f"job_9_v{i}_design.png")) for i in (1, 2)]
     store.save_job("duo", job)
     chat.watch_job("duo", c["id"], "job_9")
     msgs = chat.load_chat("duo", c["id"])["messages"]
     cards = [m for m in msgs if m.get("variant")]
     assert [m["step"] for m in msgs if m["role"] == "step"] == ["Concepts planned", "Variant v1", "Variant v2"]
-    assert [i["caption"] for i in cards[0]["images"]] == ["brand assets", "layout"]  # no painter ref in this fixture
+    assert [m["status"] for m in cards] == ["ready", "ready"]
+    assert [i["caption"] for i in cards[0]["images"]] == ["brand assets", "layout"]
     assert cards[0]["final"].endswith("job_9_v1_design.png")
     assert [m["draft"] for m in cards] == ["v1", "v2"] and [m["pick"] for m in cards] == [False, True]
-    assert chat.load_chat("duo", c["id"])["context"] == {"job_id": "job_9", "draft": "v2"}  # editing the pick
+    assert chat.load_chat("duo", c["id"])["context"] == {"job_id": "job_9", "draft": "v2"}
 
 
 def test_focus_switches_which_variant_the_next_edit_changes(ws, monkeypatch):

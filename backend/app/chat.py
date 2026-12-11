@@ -106,34 +106,67 @@ def _img(path: str, caption: str) -> dict | None:
     return {"path": path, "caption": caption} if path and Path(path).exists() else None
 
 
+# per variant, in the order the pipeline makes them: (slot, caption, file)
+SLOTS = [
+    ("assets", "brand assets", "{vid}_contact.png"),
+    ("layout", "layout", "{vid}_layout.png"),
+    ("guide", "painter's guide", "{vid}_bg_wire.png"),
+]
+STATUS = {0: "planning", 1: "laying out", 2: "preparing the painter", 3: "painting the background"}
+
+
+def variant_progress(folder: Path, full_id: str, variant=None) -> dict:
+    """What exists so far for one variant: step images, the final (only once
+    the variant is done — the composite is re-rendered until then) and a status."""
+    images = [{"slot": slot, "path": str(folder / name.format(vid=full_id)), "caption": cap}
+              for slot, cap, name in SLOTS if (folder / name.format(vid=full_id)).exists()]
+    if variant is not None and variant.status == "failed":
+        return {"images": images, "final": "", "status": "failed"}
+    if variant is not None and variant.status == "done" and variant.image:
+        return {"images": images, "final": variant.image, "status": "ready",
+                "text": variant.brief.copy.headline if variant.brief else ""}
+    return {"images": images, "final": "", "status": STATUS.get(len(images), "composing")}
+
+
+def _patch_message(brand_id: str, chat_id: str, msg_id: str, **fields) -> None:
+    def apply(chat):
+        for m in chat["messages"]:
+            if m["id"] == msg_id:
+                m.update(fields)
+
+    _update(brand_id, chat_id, apply)
+
+
 def watch_job(brand_id: str, chat_id: str, job_id: str) -> None:
-    """One card per variant as it lands — selected assets, layout, final image
-    on its background — then a short summary once the run is done."""
+    """As soon as the concepts are planned, one card per variant appears with
+    empty slots; each slot fills the moment its step lands (brand assets,
+    layout, painter's guide, final), then a short summary once the run is done."""
     from .flow import variant_draft_id
 
-    planned, seen, t0 = False, set(), time.time()
+    cards: dict[str, str] = {}  # full variant id -> message id
+    shown: dict[str, dict] = {}
+    t0 = time.time()
     while time.time() - t0 < WATCH_LIMIT_S:
         job = store.load_job(brand_id, job_id)
         if job is None:
             return
-        brief_steps = [t for t in job.trail if t.stage == "brief" and t.notes]
-        if brief_steps and not planned:
-            planned = True
-            post(brand_id, chat_id, "step", f"{len(brief_steps[-1].notes)} concepts", step="Concepts planned",
-                 notes=brief_steps[-1].notes[:6], job_id=job_id)
-        for v in job.variants:
-            if v.status != "done" or v.id in seen or not v.image:
-                continue
-            seen.add(v.id)
-            vid = variant_draft_id(v.id)
-            folder = Path(v.image).parent
-            # small steps under the final image: what was picked, how it was laid
-            # out, and exactly what the painter was shown
-            imgs = [i for i in [_img(str(folder / f"{v.id}_contact.png"), "brand assets"),
-                                _img(str(folder / f"{v.id}_layout.png"), "layout"),
-                                _img(v.ref_image, "what the painter saw")] if i]
-            post(brand_id, chat_id, "step", v.brief.copy.headline if v.brief else "", imgs, step=f"Variant {vid}",
-                 variant=vid, job_id=job_id, final=v.image)
+        planned = [t for t in job.trail if t.stage == "brief" and t.notes]
+        if planned and not cards:
+            notes = planned[-1].notes
+            post(brand_id, chat_id, "step", f"{len(notes)} concepts", step="Concepts planned", notes=notes[:6], job_id=job_id)
+            for i in range(len(notes) or job.n_variants):
+                full = f"{job.id}_v{i + 1}"
+                m = post(brand_id, chat_id, "step", notes[i].split(" [")[0] if i < len(notes) else "", [],
+                         step=f"Variant {variant_draft_id(full)}", variant=variant_draft_id(full), job_id=job_id,
+                         final="", status="planning")
+                cards[full] = m["id"]
+        folder = store.job_dir(brand_id, job_id)
+        by_id = {v.id: v for v in job.variants}
+        for full, mid in cards.items():
+            state = variant_progress(folder, full, by_id.get(full))
+            if state != shown.get(full):
+                shown[full] = state
+                _patch_message(brand_id, chat_id, mid, **state)
         if job.status in ("done", "failed"):
             _post_result(brand_id, chat_id, job)
             return

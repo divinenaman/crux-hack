@@ -163,6 +163,15 @@ function InlineEditor({ brandId, jobId, draft }) {
   );
 }
 
+// the three steps under each final image, in the order they are made
+const STEP_SLOTS = [
+  ["assets", "brand assets", "The brand elements picked for this concept."],
+  ["layout", "layout", "The design set on the grid: real text, assets and shapes, before any painting."],
+  ["guide", "painter's guide",
+    "The only image the background model is shown: your artwork and the colour zones, no text and no logo " +
+    "(it would copy them as garbled letters). It paints the scene around the art; the real pieces go on top."],
+];
+
 /** One cell per run: every variant of a job side by side — the final image
  *  large (winner tagged in its corner), the steps that made it small beneath,
  *  and Edit opening that variant's layers inside the same cell. */
@@ -185,18 +194,31 @@ function RunCard({ run, context, onFocus }) {
         {run.variants.map((v) => (
           <div key={v.id} className={`run-col${focused === v.draft ? " on" : ""}`}>
             <div className="run-final">
-              {v.final && <img src={fileUrl(v.final)} alt={v.text} {...zoomProps(fileUrl(v.final), `${v.variant} · ${v.text}`)} />}
+              {v.final ? (
+                <img src={fileUrl(v.final)} alt={v.text} {...zoomProps(fileUrl(v.final), `${v.variant} · ${v.text}`)} />
+              ) : (
+                <div className={`slot-wait big${v.status === "failed" ? " failed" : ""}`}>
+                  <span>{v.status === "failed" ? "this variant failed" : `${v.status || "planning"}…`}</span>
+                </div>
+              )}
               {v.pick && <span className="corner-tag">★ winner</span>}
               {focused === v.draft && <span className="corner-tag editing">editing</span>}
             </div>
             <div className="run-title"><b>{v.variant}</b> {v.text}</div>
             <div className="run-steps">
-              {(v.images || []).map((im) => (
-                <figure key={im.path} title={im.caption}>
-                  <img src={fileUrl(im.path)} alt={im.caption} {...zoomProps(fileUrl(im.path), `${v.variant} · ${im.caption}`)} />
-                  <figcaption>{im.caption}</figcaption>
-                </figure>
-              ))}
+              {STEP_SLOTS.map(([slot, label, help]) => {
+                const im = (v.images || []).find((x) => x.slot === slot || x.caption === label);
+                return (
+                  <figure key={slot} title={help}>
+                    {im ? (
+                      <img src={fileUrl(im.path)} alt={label} {...zoomProps(fileUrl(im.path), `${v.variant} · ${label} — ${help}`)} />
+                    ) : (
+                      <div className="slot-wait" />
+                    )}
+                    <figcaption>{label}</figcaption>
+                  </figure>
+                );
+              })}
             </div>
             {v.draft ? (
               <button className={`run-edit${openDraft === v.draft ? " on" : ""}`}
