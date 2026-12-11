@@ -250,7 +250,8 @@ def _dispatch(brand_id: str, chat_id: str, starters: dict):
             job_id = starters["generate"](brand_id, brief, ratio, n)
             set_context(brand_id, chat_id, job_id=job_id, draft="")
             threading.Thread(target=watch_job, args=(brand_id, chat_id, job_id), daemon=True).start()
-            return f"started job {job_id}: {n} variants at {ratio}"
+            return (f"started job {job_id}: {n} variants at {ratio}. NOT done yet: it takes several minutes "
+                    "and each step will appear in the chat. Tell the user it has started, not that it is ready.")
         if name == "edit":
             job_id = ctx.get("job_id")
             if not job_id or not ctx.get("draft"):
@@ -260,7 +261,8 @@ def _dispatch(brand_id: str, chat_id: str, starters: dict):
             n_before = len([e for e in job.edits if e.id.startswith("edit-")]) if job else 0
             starters["edit"](brand_id, job_id, parent, str(args.get("instruction") or ""))
             threading.Thread(target=watch_edit, args=(brand_id, chat_id, job_id, n_before), daemon=True).start()
-            return f"editing {parent} of {job_id}"
+            return (f"started editing {parent} of {job_id}. NOT done yet: the refined design will appear in the "
+                    "chat when ready. Say you are working on it; do not claim it is changed.")
         if name == "find_assets":
             hits = search_assets(brand_id, str(args.get("query") or ""))[:8]
             imgs = [i for a in hits for i in [_img(a.png, a.name)] if i]
