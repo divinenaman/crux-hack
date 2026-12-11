@@ -202,3 +202,15 @@ input, textarea, select { font-family: inherit; }
   .chat-col { padding: 0 16px; }
   .step-imgs img { height: 140px; }
 }
+.msg.bot { white-space: normal; }
+.msg.bot p { margin: 0 0 8px; }
+.msg.bot ul { margin: 0 0 8px; padding-left: 20px; }
+.msg.bot li { margin: 2px 0; }
+/* transparent assets (white logos, cut-out icons) need a backdrop to be seen */
+.step-imgs img {
+  background-color: #fff;
+  background-image: linear-gradient(45deg, #eef1f7 25%, transparent 25%), linear-gradient(-45deg, #eef1f7 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #eef1f7 75%), linear-gradient(-45deg, transparent 75%, #eef1f7 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}

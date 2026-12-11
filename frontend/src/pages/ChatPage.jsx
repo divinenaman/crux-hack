@@ -84,7 +84,11 @@ export default function ChatPage() {
 
 function Thread({ messages }) {
   const end = useRef(null);
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [messages.length]);
+  useEffect(() => {
+    // braces matter: scrollIntoView returns a Promise in newer browsers, and
+    // React would call a returned value as the effect's clean-up
+    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length]);
   const last = messages[messages.length - 1];
   const thinking = last && last.role === "user";
   return (
@@ -106,7 +110,7 @@ function Thread({ messages }) {
 
 function Message({ m }) {
   if (m.role === "user") return <div className="msg user">{m.text}</div>;
-  if (m.role === "assistant") return <div className="msg bot">{m.text}</div>;
+  if (m.role === "assistant") return <div className="msg bot"><Markdown text={m.text} /></div>;
   return (
     <div className="msg step">
       <div className="step-head">
@@ -132,6 +136,31 @@ function Message({ m }) {
       )}
     </div>
   );
+}
+
+/** Bold and bullet lists from the model's markdown, as React nodes (never raw HTML). */
+function Markdown({ text }) {
+  const inline = (s, k) =>
+    s.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+      part.startsWith("**") && part.endsWith("**") ? <b key={`${k}-${i}`}>{part.slice(2, -2)}</b> : part
+    );
+  const blocks = [];
+  let list = null;
+  (text || "").split("\n").forEach((line, i) => {
+    const bullet = line.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)$/);
+    if (bullet) {
+      list = list || [];
+      list.push(<li key={i}>{inline(bullet[1], i)}</li>);
+      return;
+    }
+    if (list) {
+      blocks.push(<ul key={`ul-${i}`}>{list}</ul>);
+      list = null;
+    }
+    if (line.trim()) blocks.push(<p key={i}>{inline(line.replace(/^#+\s*/, ""), i)}</p>);
+  });
+  if (list) blocks.push(<ul key="ul-end">{list}</ul>);
+  return <>{blocks}</>;
 }
 
 function Composer({ brandId, chatId, empty, onSent }) {
