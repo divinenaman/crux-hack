@@ -94,7 +94,7 @@ def test_job_steps_intermediates_and_finals_land_in_the_chat(ws):
     steps = [m["step"] for m in msgs if m["role"] == "step"]
     assert steps == ["Selected brand assets", "Layout set on the grid", "Intermediates", "Final designs"]
     inter = next(m for m in msgs if m.get("step") == "Intermediates")
-    assert [i["caption"] for i in inter["images"]] == ["fill reference (colour fields only)", "painted background", "composed design"]
+    assert [i["caption"].split(" · ")[0] for i in inter["images"]] == ["2", "3", "4"]  # no layout file in this fixture
     assert chat.load_chat("duo", c["id"])["context"] == {"job_id": "job_9", "draft": "generated"}
 
 

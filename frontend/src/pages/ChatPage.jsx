@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, fileUrl } from "../api";
 import { zoomProps } from "../lib/zoom";
+import CanvasEditor from "../components/CanvasEditor";
 
 const POLL_MS = 1500;
 const SUGGESTIONS = [
@@ -100,10 +101,50 @@ function Thread({ messages }) {
             <p>Describe a flyer, ad or infographic. Drop brand files with the clip to add them to the kit.</p>
           </div>
         )}
-        {groupSteps(messages).map((m) => <Message key={m.id} m={m} />)}
+        {(() => {
+          const shown = groupSteps(messages);
+          const latest = [...shown].reverse().find((m) => m.draft)?.id; // the newest result opens its layers
+          return shown.map((m) => <Message key={m.id} m={m} startOpen={m.id === latest} />);
+        })()}
         {thinking && <div className="chat-thinking"><span /><span /><span /></div>}
         <div ref={end} />
       </div>
+    </div>
+  );
+}
+
+/** The layered result inside the chat: background and every piece separate,
+ *  editable, exportable (flat PNG, background alone, layers manifest). */
+function InlineEditor({ brandId, jobId, draft }) {
+  const [job, setJob] = useState(null);
+  const [manifest, setManifest] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    Promise.all([api.job(brandId, jobId), api.manifest(brandId, jobId, draft)])
+      .then(([j, m]) => {
+        setJob(j);
+        setManifest(m);
+      })
+      .catch((e) => setErr(String(e.message || e)));
+  }, [brandId, jobId, draft]);
+  const layers = manifest?.layers || [];
+  const bg = layers.find((l) => l.role === "background" || l.role === "design");
+  const pieces = layers.filter((l) => l !== bg);
+  return (
+    <div className="inline-editor">
+      <div className="inline-bar">
+        <span>
+          {manifest ? `${pieces.length} live layers on a separate background` : err || "Loading layers…"}
+        </span>
+        {bg?.src && (
+          <a href={fileUrl(bg.src)} download={`${draft}-background.png`} className="step-open">Background PNG</a>
+        )}
+      </div>
+      {manifest && (
+        <div className="inline-canvas">
+          <CanvasEditor job={job} manifest={manifest} variantId={job?.selected} />
+        </div>
+      )}
     </div>
   );
 }
@@ -127,15 +168,28 @@ function groupSteps(messages) {
   return out;
 }
 
-function Message({ m }) {
+function Message({ m, startOpen = false }) {
+  const { brandId } = useParams();
+  const [open, setOpen] = useState(startOpen);
+  useEffect(() => {
+    if (startOpen) setOpen(true);
+  }, [startOpen]);
   if (m.role === "user") return <div className="msg user">{m.text}</div>;
   if (m.role === "assistant") return <div className="msg bot"><Markdown text={m.text} /></div>;
   return (
-    <div className="msg step">
+    <div className={`msg step${open ? " wide" : ""}`}>
       <div className="step-head">
         <span className="step-kind">{m.step}</span>
-        {m.editor && <Link to={m.editor} className="step-open">Open in editor →</Link>}
+        <span className="step-actions">
+          {m.draft && (
+            <button className="step-layers" onClick={() => setOpen((o) => !o)}>
+              {open ? "Hide layers" : "Layers & export"}
+            </button>
+          )}
+          {m.editor && <Link to={m.editor} className="step-open">Full editor →</Link>}
+        </span>
       </div>
+      {open && m.draft && <InlineEditor brandId={brandId} jobId={m.job_id} draft={m.draft} />}
       {m.text && <div className="step-text">{m.text}</div>}
       {!!m.images?.length && (
         <div className="step-imgs">

@@ -214,3 +214,12 @@ input, textarea, select { font-family: inherit; }
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
+
+/* inline layer editor inside a chat card */
+.step-actions { display: flex; gap: 12px; align-items: center; }
+.step-layers { border: 1px solid #0b1a3a; background: #0b1a3a; color: #fff; border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.msg.step.wide { width: min(1180px, calc(100vw - 300px)); align-self: center; }
+.inline-editor { margin-top: 10px; border-top: 1px solid #e6ebf3; padding-top: 10px; }
+.inline-bar { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #4b5870; margin-bottom: 8px; }
+.inline-canvas { height: 720px; min-height: 0; }
+@media (max-width: 720px) { .msg.step.wide { width: 100%; } .inline-canvas { height: 560px; } }

@@ -123,9 +123,11 @@ def watch_job(brand_id: str, chat_id: str, job_id: str) -> None:
         for v in job.variants:
             if v.status == "done" and v.id not in seen_variants:
                 seen_variants.add(v.id)
-                imgs = [i for i in [_img(v.ref_image, "fill reference (colour fields only)"),
-                                    _img(v.history[0] if v.history else "", "painted background"),
-                                    _img(v.image, "composed design")] if i]
+                layout = str(Path(v.image).with_name(f"{v.id}_layout.png")) if v.image else ""
+                imgs = [i for i in [_img(layout, "1 · layout: the real pieces (text, assets, shapes)"),
+                                    _img(v.ref_image, "2 · painter's guide: colour zones only — pieces never go to the painter"),
+                                    _img(v.history[0] if v.history else "", "3 · painted background (separate layer)"),
+                                    _img(v.image, "4 · composed: pieces on top of the background")] if i]
                 post(brand_id, chat_id, "step", f"{v.id.split('_')[-1]}: {v.brief.copy.headline if v.brief else ''}",
                      imgs, step="Intermediates", job_id=job_id)
         if job.status in ("done", "failed"):
@@ -141,7 +143,7 @@ def _post_result(brand_id: str, chat_id: str, job) -> None:
     imgs = [i for v in job.variants for i in [_img(v.image, ("★ winner · " if v.id == job.selected else "") + v.id.split("_")[-1])] if i]
     post(brand_id, chat_id, "step", f"{len(imgs)} designs — {job.selected.split('_')[-1]} is the pick. "
          "Ask me to change anything: copy, colours, layout, background.", imgs, step="Final designs",
-         job_id=job.id, editor=f"/b/{brand_id}/j/{job.id}/e/generated")
+         job_id=job.id, draft="generated", editor=f"/b/{brand_id}/j/{job.id}/e/generated")
     set_context(brand_id, chat_id, job_id=job.id, draft="generated")
 
 
@@ -157,7 +159,7 @@ def watch_edit(brand_id: str, chat_id: str, job_id: str, n_before: int) -> None:
                 return
             imgs = [i for i in [_img(d.ref_image, "updated fill reference"), _img(d.image, f"refined · {d.id}")] if i]
             post(brand_id, chat_id, "step", d.instruction, imgs, step="Refined", notes=d.notes[:6], job_id=job_id,
-                 editor=f"/b/{brand_id}/j/{job_id}/e/{d.id}")
+                 draft=d.id, editor=f"/b/{brand_id}/j/{job_id}/e/{d.id}")
             set_context(brand_id, chat_id, job_id=job_id, draft=d.id)
             return
         time.sleep(POLL_S)

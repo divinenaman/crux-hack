@@ -73,9 +73,41 @@ def _scene_lines(brief: Brief, grammar=None) -> list[str]:
     return lines
 
 
-def fieldmap_prompt(brief: Brief, grammar=None) -> str:
+def _where(rect: list[float]) -> str:
+    x, y, w, h = rect
+    cx, cy = x + w / 2, y + h / 2
+    v = "top" if cy < 0.36 else "bottom" if cy > 0.64 else "middle"
+    hz = "left" if cx < 0.36 else "right" if cx > 0.64 else "centre"
+    return "centre" if v == "middle" and hz == "centre" else f"{v} {hz}" if v != "middle" else f"middle {hz}"
+
+
+def _foreground_lines(brief: Brief, brand_id: str = "") -> list[str]:
+    """What is composited on top and where, so the scene can support it:
+    calm under each piece, light and mood that relate to it."""
+    from .. import store
+
+    lines = []
+    for p in brief.placements or []:
+        if p.kind != "image" or "logo" in p.role:
+            continue
+        a = store.get_asset(brand_id, p.asset_id) if brand_id else None
+        name = (a.name if a else p.role).replace("_", " ")
+        size = round(p.rect[2] * p.rect[3] * 100)
+        lines.append(
+            f"A {name} illustration is placed on top at the {_where(p.rect)} (about {size}% of the canvas): "
+            "keep that area simple and low-detail so it stands out, and make the scene's light, colour and mood "
+            "relate to it (it belongs in this world) without painting another one."
+        )
+    texts = [p for p in brief.placements or [] if p.kind == "text"]
+    if texts:
+        zones = sorted({_where(p.rect) for p in texts})
+        lines.append(f"The copy sits at the {', '.join(zones)}: keep those areas calm, even and uncluttered.")
+    return lines
+
+
+def fieldmap_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
     """Prompt for the fieldmap reference: short, concrete, no coordinates."""
-    lines = _scene_lines(brief, grammar)
+    lines = _scene_lines(brief, grammar) + _foreground_lines(brief, brand_id)
     lines.append(
         "Input image 0 is a colour layout. Its flat colour regions are reserved for copy that is "
         "added later: keep every one of those colour regions in its exact colour, smooth and empty "
@@ -164,7 +196,7 @@ def fill_background(
         grammar = store.load_grammar(brand_id) if brand_id else None
     except Exception:
         pass
-    prompt = fieldmap_prompt(brief, grammar) if config.FILL_REFERENCE == "fieldmap" else bg_prompt(brief, grammar)
+    prompt = fieldmap_prompt(brief, grammar, brand_id) if config.FILL_REFERENCE == "fieldmap" else bg_prompt(brief, grammar)
     if on_prepared:
         on_prepared(prompt, str(wire))
     raw = llm.edit_image(prompt, wire, size=_size_str(getattr(brief, "ratio", "1:1")), strength=0.8)

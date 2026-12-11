@@ -53,6 +53,19 @@ def test_the_fieldmap_reference_has_no_text_only_the_field_colour(captured, tmp_
     assert ref.getpixel((512, 900)) != (0x58, 0xCC, 0x02)  # the open area is not the field
 
 
+def test_the_painter_is_told_what_sits_on_top_and_where(monkeypatch):
+    from app import store
+    from app.models import Asset
+
+    monkeypatch.setattr(store, "get_asset", lambda b, aid: Asset(id=aid, name="streak flame", kind="charm", png="f.png"))
+    b = brief()
+    b.placements.append(Placement(kind="image", role="hero", rect=[0.55, 0.1, 0.4, 0.4], asset_id="flame"))
+    p = fill.fieldmap_prompt(b, None, brand_id="duo")
+    assert "streak flame" in p and "top right" in p
+    assert "relate" in p  # the scene supports the placed art instead of ignoring it
+    assert "copy" in p and "top" in p  # the headline zone is described too
+
+
 def test_the_fieldmap_prompt_explains_the_reference(captured, tmp_path):
     fill.fill_background(brief(), tmp_path / "bg.png", workdir=tmp_path)
     assert "colour regions" in captured["prompt"]

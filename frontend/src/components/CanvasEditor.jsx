@@ -20,6 +20,14 @@ function useImage(src) {
   return img;
 }
 
+// Konva drops lines that overflow a fixed text height: let the frame grow to
+// its lines and stay centred on the layer box (the raster render does the same).
+function textFrame(l, h) {
+  const n = l.style?.lines?.length || String(l.content || "").split("\n").length || 1;
+  const need = n * (l.style?.size || 24) * (l.style?.lineGap || l.style?.lineHeight || 1.15);
+  return need > h ? { height: need, y: -(need - h) / 2 } : { height: h };
+}
+
 export default function CanvasEditor({ job, manifest, variantId }) {
   const [layers, setLayers] = useState([]);
   const [sel, setSel] = useState(-1);
@@ -27,6 +35,7 @@ export default function CanvasEditor({ job, manifest, variantId }) {
   const [scale, setScale] = useState(0.55);
   const [mode, setMode] = useState("composite");
   const [sideTab, setSideTab] = useState("layers");
+  const [fontsTick, setFontsTick] = useState(0); // re-measure text once brand fonts arrive
   const stageRef = useRef();
   const wrapRef = useRef(null);
   const design = layers.find((l) => l.role === "design" || l.role === "background");
@@ -46,8 +55,14 @@ export default function CanvasEditor({ job, manifest, variantId }) {
     srcs.forEach((src) => {
       const name = String(src).split("/").pop().replace(/\.[^.]+$/, "");
       try {
-        const ff = new FontFace(name, `url(${src})`);
-        ff.load().then((f) => document.fonts.add(f)).catch(() => {});
+        // a range lets one variable font file serve every weight (not a faked bold)
+        const ff = new FontFace(name, `url(${src})`, { weight: "100 1000" });
+        ff.load()
+          .then((f) => {
+            document.fonts.add(f);
+            setFontsTick((t) => t + 1);
+          })
+          .catch(() => {});
       } catch {
         /* font unavailable — CSS fallback applies */
       }
@@ -151,15 +166,16 @@ export default function CanvasEditor({ job, manifest, variantId }) {
                   {!baked && l.role === "cta" && l.style?.draw_bg !== false && <Rect width={w} height={h} fill="#0b1a3a" cornerRadius={h / 2} />}
                   {!baked && (
                     <Text
+                      key={`t-${fontsTick}`}
                       text={(l.style?.lines?.length ? l.style.lines : String(l.content || "").split("\n")).join("\n")}
                       width={w}
-                      height={h}
+                      {...textFrame(l, h)}
                       wrap={l.style?.lines?.length ? "none" : "word"}
                       verticalAlign="middle"
                       padding={l.style?.padding ?? 0}
                       lineHeight={l.style?.lineGap || l.style?.lineHeight || 1.15}
                       fill={l.style?.color || (l.role === "cta" ? "#ffffff" : "#000856")}
-                      fontStyle={String(l.style?.weight || 400) >= 700 ? "bold" : "normal"}
+                      fontStyle={String(l.style?.weight || 400)}
                       fontFamily={`${l.style?.font || "Figtree"}, ${l.style?.fallback || "sans-serif"}`}
                       fontSize={l.style?.size || 24}
                       align={l.style?.align || (l.role === "cta" ? "center" : "left")}
