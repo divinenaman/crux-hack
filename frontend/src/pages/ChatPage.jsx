@@ -111,10 +111,14 @@ function Thread({ messages, context = {}, onFocus }) {
           const shown = groupSteps(messages);
           // the design being edited opens its layers
           const current = [...shown].reverse().find((m) => m.draft && m.draft === context.draft && m.job_id === context.job_id)?.id;
-          return shown.map((m) => (
-            <Message key={m.id} m={m} startOpen={m.id === current}
-                     focused={!!m.draft && m.draft === context.draft && m.job_id === context.job_id} onFocus={onFocus} />
-          ));
+          return shown.map((m) =>
+            m.role === "run" ? (
+              <RunCard key={m.id} run={m} context={context} onFocus={onFocus} />
+            ) : (
+              <Message key={m.id} m={m} startOpen={m.id === current}
+                       focused={!!m.draft && m.draft === context.draft && m.job_id === context.job_id} onFocus={onFocus} />
+            )
+          );
         })()}
         {thinking && <div className="chat-thinking"><span /><span /><span /></div>}
         <div ref={end} />
@@ -159,11 +163,75 @@ function InlineEditor({ brandId, jobId, draft }) {
   );
 }
 
-/** Consecutive cards of the same step (one per variant) read as one card. */
+/** One cell per run: every variant of a job side by side — the final image
+ *  large (winner tagged in its corner), the steps that made it small beneath,
+ *  and Edit opening that variant's layers inside the same cell. */
+function RunCard({ run, context, onFocus }) {
+  const { brandId } = useParams();
+  const [openDraft, setOpenDraft] = useState(null);
+  const focused = context.job_id === run.job_id ? context.draft : null;
+  return (
+    <div className={`msg step run${openDraft ? " wide" : ""}`}>
+      <div className="step-head">
+        <span className="step-kind">{run.variants.length} variant{run.variants.length > 1 ? "s" : ""}</span>
+        {!!run.notes?.length && (
+          <details className="step-notes inline">
+            <summary>concepts</summary>
+            <ul>{run.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+          </details>
+        )}
+      </div>
+      <div className="run-grid">
+        {run.variants.map((v) => (
+          <div key={v.id} className={`run-col${focused === v.draft ? " on" : ""}`}>
+            <div className="run-final">
+              {v.final && <img src={fileUrl(v.final)} alt={v.text} {...zoomProps(fileUrl(v.final), `${v.variant} · ${v.text}`)} />}
+              {v.pick && <span className="corner-tag">★ winner</span>}
+              {focused === v.draft && <span className="corner-tag editing">editing</span>}
+            </div>
+            <div className="run-title"><b>{v.variant}</b> {v.text}</div>
+            <div className="run-steps">
+              {(v.images || []).map((im) => (
+                <figure key={im.path} title={im.caption}>
+                  <img src={fileUrl(im.path)} alt={im.caption} {...zoomProps(fileUrl(im.path), `${v.variant} · ${im.caption}`)} />
+                  <figcaption>{im.caption}</figcaption>
+                </figure>
+              ))}
+            </div>
+            {v.draft ? (
+              <button className={`run-edit${openDraft === v.draft ? " on" : ""}`}
+                      onClick={() => {
+                        if (openDraft !== v.draft) onFocus(run.job_id, v.draft);
+                        setOpenDraft((d) => (d === v.draft ? null : v.draft));
+                      }}>
+                {openDraft === v.draft ? "Close editor" : "Edit layers"}
+              </button>
+            ) : (
+              <span className="run-wait">finishing…</span>
+            )}
+          </div>
+        ))}
+      </div>
+      {openDraft && <InlineEditor brandId={brandId} jobId={run.job_id} draft={openDraft} />}
+    </div>
+  );
+}
+
+/** Variant cards of one job fold into a run cell (with its concepts); other
+ *  consecutive cards of the same step read as one card. */
 function groupSteps(messages) {
   const out = [];
   messages.forEach((m) => {
     const prev = out[out.length - 1];
+    if (m.variant) {
+      if (prev?.role === "run" && prev.job_id === m.job_id) {
+        out[out.length - 1] = { ...prev, variants: [...prev.variants, m] };
+      } else {
+        const concepts = prev?.step === "Concepts planned" && prev.job_id === m.job_id ? out.pop() : null;
+        out.push({ id: `run-${m.id}`, role: "run", job_id: m.job_id, variants: [m], notes: concepts?.notes || [] });
+      }
+      return;
+    }
     if (m.role === "step" && prev?.role === "step" && prev.step === m.step && !m.editor && !prev.editor) {
       out[out.length - 1] = {
         ...prev,

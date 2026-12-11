@@ -41,11 +41,12 @@ def _size_str(ratio: str) -> str:
 FIELDMAP_BASE = "#D9D9D9"  # neutral open area: the model paints the scene here
 
 
-def field_map(brief: Brief, out_path: Path | str) -> str:
-    """Opaque reference carrying only the colour-control fields: the base is a
-    neutral grey (paint the scene here), each bg field is a flat block in its
-    colour (keep it calm and in that colour). No text and no pieces, so a
-    single-reference model has nothing to copy."""
+def field_map(brief: Brief, out_path: Path | str, brand_id: str = "") -> str:
+    """Opaque reference for a single-reference painter: a neutral grey base
+    (paint the scene here), each bg field as a flat block in its colour (keep
+    it calm), and the placed ARTWORK (illustrations, icons) at its spot so the
+    scene can be painted around and in tune with it. Never text, never the
+    logo: those are what a small image model copies as garbled lettering."""
     from PIL import Image, ImageDraw
 
     from ..layout.canvas import _brief_size, _rect_px
@@ -59,6 +60,18 @@ def field_map(brief: Brief, out_path: Path | str) -> str:
             continue
         x, y, w, h = _rect_px(f.rect, W, H)
         d.rectangle((x, y, x + w - 1, y + h - 1), fill=col)
+    art = [p for p in brief.placements or [] if p.kind == "image" and "logo" not in p.role]
+    if art and brand_id:
+        from .. import store
+        from ..layout.canvas import _paste_asset
+
+        catalog = {a.id: a for a in store.load_catalog(brand_id)}
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        for p in art:
+            a = catalog.get(p.asset_id)
+            if a and a.png and a.kind != "logo":
+                _paste_asset(layer, p, a.png, W, H)
+        im = Image.alpha_composite(im.convert("RGBA"), layer).convert("RGB")
     im.save(out_path)
     return str(out_path)
 
@@ -109,10 +122,11 @@ def fieldmap_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
     """Prompt for the fieldmap reference: short, concrete, no coordinates."""
     lines = _scene_lines(brief, grammar) + _foreground_lines(brief, brand_id)
     lines.append(
-        "Input image 0 is a colour layout. Its flat colour regions are reserved for copy that is "
-        "added later: keep every one of those colour regions in its exact colour, smooth and empty "
-        "(a soft gradient or subtle texture at most). Paint the scene only in the grey area, and "
-        "let it meet the colour regions with clean edges. Do not keep any grey."
+        "Input image 0 is the layout. The illustrations shown in input image 0 are the real artwork that "
+        "sits on top of your painting: keep each one exactly where it is, paint the scene around and behind "
+        "it so it belongs there (light, colour and mood in tune with it), and keep the area right around it "
+        "simple. Flat colour regions are reserved for copy added later: keep each in its exact colour, smooth "
+        "and empty (a soft gradient at most). Paint the scene in the grey area and do not keep any grey."
     )
     if grammar and getattr(grammar, "palette", None):
         hexes = ", ".join(f"{p.get('name', '')} {p.get('hex', '')}".strip() for p in grammar.palette[:6])
@@ -186,7 +200,7 @@ def fill_background(
     workdir.mkdir(parents=True, exist_ok=True)
     wire = workdir / f"{Path(out_path).stem}_wire.png"
     if config.FILL_REFERENCE == "fieldmap":
-        field_map(brief, wire)
+        field_map(brief, wire, brand_id)
     else:
         render_layout(brief, wire, brand_id=brand_id, mode="proof")
     grammar = None

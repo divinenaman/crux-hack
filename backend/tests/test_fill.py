@@ -53,6 +53,27 @@ def test_the_fieldmap_reference_has_no_text_only_the_field_colour(captured, tmp_
     assert ref.getpixel((512, 900)) != (0x58, 0xCC, 0x02)  # the open area is not the field
 
 
+def test_the_painter_sees_the_placed_artwork_but_never_text_or_logo(captured, tmp_path, monkeypatch):
+    from app import store
+    from app.models import Asset
+
+    flame = tmp_path / "flame.png"
+    Image.new("RGBA", (64, 64), (255, 120, 0, 255)).save(flame)
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (64, 32), (0, 200, 0, 255)).save(logo)
+    cat = {"flame": Asset(id="flame", name="streak flame", kind="charm", png=str(flame)),
+           "logo": Asset(id="logo", name="wordmark", kind="logo", png=str(logo))}
+    monkeypatch.setattr(store, "load_catalog", lambda b: list(cat.values()))
+    b = brief()
+    b.placements += [Placement(kind="image", role="hero", rect=[0.6, 0.5, 0.3, 0.3], asset_id="flame"),
+                     Placement(kind="image", role="logo", rect=[0.06, 0.88, 0.25, 0.06], asset_id="logo")]
+    fill.fill_background(b, tmp_path / "bg.png", brand_id="duo", workdir=tmp_path)
+    ref = captured["ref"]
+    assert ref.getpixel((int(0.75 * 1024), int(0.65 * 1024))) == (255, 120, 0)  # the fire is in the reference
+    assert ref.getpixel((int(0.18 * 1024), int(0.91 * 1024))) == (0xD9, 0xD9, 0xD9)  # the logo is not
+    assert "illustrations shown in input image 0" in captured["prompt"]
+
+
 def test_the_painter_is_told_what_sits_on_top_and_where(monkeypatch):
     from app import store
     from app.models import Asset

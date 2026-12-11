@@ -229,3 +229,24 @@ input, textarea, select { font-family: inherit; }
 .badge.editing { background: #e3f6ff; color: #075e86; }
 .step-focus { border: 1px solid #d5dcea; background: #fff; color: #0b1a3a; border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .step-focus:hover { border-color: #0b1a3a; }
+
+/* one cell per run */
+.msg.step.run .step-head { margin-bottom: 8px; }
+.step-notes.inline { margin: 0; }
+.run-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.run-col { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1px solid transparent; }
+.run-col.on { border-color: #9ad7f2; background: #f4fbff; }
+.run-final { position: relative; }
+.run-final img { width: 100%; border-radius: 8px; border: 1px solid #e6ebf3; display: block; cursor: zoom-in; background: #fff; }
+.corner-tag { position: absolute; top: 8px; left: 8px; background: rgba(255, 244, 214, .95); color: #8a5a00; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.corner-tag.editing { left: auto; right: 8px; background: rgba(227, 246, 255, .95); color: #075e86; }
+.run-title { font-size: 12px; color: #33415c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run-steps { display: flex; gap: 6px; }
+.run-steps figure { margin: 0; flex: 1; min-width: 0; }
+.run-steps img { width: 100%; height: 54px; object-fit: contain; border-radius: 6px; border: 1px solid #e6ebf3; cursor: zoom-in;
+  background-color: #fff; background-image: linear-gradient(45deg, #eef1f7 25%, transparent 25%), linear-gradient(-45deg, #eef1f7 25%, transparent 25%),
+  linear-gradient(45deg, transparent 75%, #eef1f7 75%), linear-gradient(-45deg, transparent 75%, #eef1f7 75%); background-size: 10px 10px; }
+.run-steps figcaption { font-size: 10px; color: #6b7891; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run-edit { border: 1px solid #0b1a3a; background: #fff; color: #0b1a3a; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.run-edit.on, .run-edit:hover { background: #0b1a3a; color: #fff; }
+.run-wait { font-size: 12px; color: #9aa6bd; }

@@ -97,8 +97,8 @@ def test_each_variant_lands_as_one_card_with_assets_layout_and_final(ws, monkeyp
     msgs = chat.load_chat("duo", c["id"])["messages"]
     cards = [m for m in msgs if m.get("variant")]
     assert [m["step"] for m in msgs if m["role"] == "step"] == ["Concepts planned", "Variant v1", "Variant v2"]
-    assert [i["caption"].split(" · ")[1] for i in cards[0]["images"]] == [
-        "selected brand assets", "layout on the grid", "final, on its own background"]
+    assert [i["caption"] for i in cards[0]["images"]] == ["brand assets", "layout"]  # no painter ref in this fixture
+    assert cards[0]["final"].endswith("job_9_v1_design.png")
     assert [m["draft"] for m in cards] == ["v1", "v2"] and [m["pick"] for m in cards] == [False, True]
     assert chat.load_chat("duo", c["id"])["context"] == {"job_id": "job_9", "draft": "v2"}  # editing the pick
 

@@ -127,9 +127,11 @@ def watch_job(brand_id: str, chat_id: str, job_id: str) -> None:
             seen.add(v.id)
             vid = variant_draft_id(v.id)
             folder = Path(v.image).parent
-            imgs = [i for i in [_img(str(folder / f"{v.id}_contact.png"), "1 · selected brand assets"),
-                                _img(str(folder / f"{v.id}_layout.png"), "2 · layout on the grid"),
-                                _img(v.image, "3 · final, on its own background")] if i]
+            # small steps under the final image: what was picked, how it was laid
+            # out, and exactly what the painter was shown
+            imgs = [i for i in [_img(str(folder / f"{v.id}_contact.png"), "brand assets"),
+                                _img(str(folder / f"{v.id}_layout.png"), "layout"),
+                                _img(v.ref_image, "what the painter saw")] if i]
             post(brand_id, chat_id, "step", v.brief.copy.headline if v.brief else "", imgs, step=f"Variant {vid}",
                  variant=vid, job_id=job_id, final=v.image)
         if job.status in ("done", "failed"):
@@ -156,7 +158,7 @@ def _post_result(brand_id: str, chat_id: str, job) -> None:
 
     _update(brand_id, chat_id, mark)
     post(brand_id, chat_id, "assistant",
-         f"{n} variants ready, {pick} is my pick. I'm editing {pick} — tap “Edit this one” on any variant to switch, "
+         f"{n} variants ready, {pick} is my pick. I'm editing {pick} — tap “Edit layers” on any variant to switch to it, "
          "then tell me what to change.", job_id=job.id)
     set_context(brand_id, chat_id, job_id=job.id, draft=pick)
 
