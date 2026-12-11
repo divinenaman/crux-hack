@@ -105,6 +105,14 @@ def _nv_models(role: str, model: str) -> list[str]:
     return config.NVIDIA_VISION_MODELS if role == "vision" else config.NVIDIA_TEXT_MODELS
 
 
+def _nv_transient(e: Exception) -> bool:
+    """Errors the whole platform throws for a while: waiting beats switching
+    models (they all fail the same way) and beats falling back to templates."""
+    s = str(e)
+    # a 503 'queue max_wait_ms' is one busy model: hand over instead (not here)
+    return "429" in s or "Connection error" in s or ("Error code: 503" in s and "temporarily unavailable" in s)
+
+
 def _nv_complete(role: str, model: str, **kwargs):
     """Try each model of the role's chain (each key, bounded retries) until one answers."""
     last: Exception | None = None
@@ -122,8 +130,9 @@ def _nv_complete(role: str, model: str, **kwargs):
                     return _nv_client(key).chat.completions.create(model=m, **kwargs, **extra)
                 except Exception as e:
                     last = e
-                    if "429" in str(e) and wait < NV_RATE_RETRIES:
-                        # rate limited (parallel jobs): the same model answers after a pause
+                    if _nv_transient(e) and wait < NV_RATE_RETRIES:
+                        # rate limited (parallel jobs) or a platform-wide hiccup (every
+                        # model 503s at once): the same model answers after a pause
                         time.sleep(config.NVIDIA_RATE_WAIT_S * (wait + 1))
                         continue
                     # busy, timed out or unavailable: hand over to the next model

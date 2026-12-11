@@ -103,6 +103,14 @@ def test_a_rate_limit_waits_and_retries_the_same_model(nv, monkeypatch):
     assert sum(waits) >= 2 * config.NVIDIA_RATE_WAIT_S
 
 
+def test_a_platform_outage_is_waited_out_too(nv, monkeypatch):
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    nv.script.extend([RuntimeError("Error code: 503 - content safety screening is temporarily unavailable"),
+                      RuntimeError("Connection error."), reply("ok")])
+    assert llm.chat_text("plan", "x") == "ok"
+    assert [c["model"] for c in nv.calls] == ["big/text"] * 3
+
+
 def test_a_gateway_only_model_name_falls_back_to_the_role_chain(nv):
     llm.chat_vision("judge", [{"type": "text", "text": "x"}], model="kimi-latest")
     assert nv.calls[0]["model"] == "big/vl"
