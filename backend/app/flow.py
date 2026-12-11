@@ -261,8 +261,11 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
         try:
             from .compose.backing import back_unreadable_text, fit_logo_colorway
 
-            for n in fit_logo_colorway(str(bg), brief, store.load_catalog(bid)):
+            swaps = fit_logo_colorway(str(bg), brief, store.load_catalog(bid))
+            for n in swaps:
                 _log(job, f"{vid}: {n}")
+            if swaps:  # redraw the selected-assets sheet with the colourway that ships
+                build_contact_sheet(bid, brief, jdir / f"{vid}_contact.png")
             for n in back_unreadable_text(str(bg), brief, grammar.palette if grammar else None):
                 _log(job, f"{vid}: {n}")
         except Exception as e:  # measurement must never sink the variant

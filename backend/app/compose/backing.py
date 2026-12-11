@@ -144,6 +144,9 @@ def fit_logo_colorway(bg_path: str, brief: Brief, catalog: list) -> list[str]:
 
         best = max(sibs, key=score)
         if best.id != a.id and score(best) > score(a) * 1.2:
+            for s in brief.slots:  # the selected-assets sheet shows what actually ships
+                if s.asset_id == a.id:
+                    s.asset_id = best.id
             p.asset_id = best.id
             notes.append(f"logo: {a.colorway or a.id} → {best.colorway or best.id} for the painted background")
     return notes

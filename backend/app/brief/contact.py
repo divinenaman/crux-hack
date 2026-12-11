@@ -7,6 +7,18 @@ from ..imutil import ensure_raster
 from ..models import Brief
 
 
+def _backdrop(im: "Image.Image") -> tuple:
+    """White for normal assets; dark slate for light ones (a white logo on a
+    white cell is invisible)."""
+    alpha = im.getchannel("A")
+    rgb = im.convert("RGB")
+    px = [p for p, a in zip(rgb.getdata(), alpha.getdata()) if a > 128]
+    if not px:
+        return (255, 255, 255, 255)
+    light = sum(1 for r, g, b in px if 0.2126 * r + 0.7152 * g + 0.0722 * b > 225) / len(px)
+    return (43, 52, 69, 255) if light > 0.6 else (255, 255, 255, 255)
+
+
 def build_contact_sheet(brand_id: str, brief: Brief, out_path: Path, cols: int = 4, cell: int = 360) -> str:
     # show every distinct selected asset (capped at 8 cells) — independent of
     # MAX_ASSET_REFS which only limits raw refs attached to the image API call
@@ -36,7 +48,7 @@ def build_contact_sheet(brand_id: str, brief: Brief, out_path: Path, cols: int =
         except Exception:
             continue
         im.thumbnail((cell - 24, cell - 24))
-        bg = Image.new("RGBA", (cell, cell), (255, 255, 255, 255))
+        bg = Image.new("RGBA", (cell, cell), _backdrop(im))
         bg.paste(im, ((cell - im.width) // 2, (cell - im.height) // 2), im)
         x = (i % cols) * cell
         y = (i // cols) * (cell + label_h)

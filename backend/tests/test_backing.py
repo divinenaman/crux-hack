@@ -70,8 +70,12 @@ def test_the_logo_takes_the_colourway_that_reads_on_the_painted_pixels(tmp_path)
     white = Asset(id="logo_white", name="logo white", kind="logo", png="w.png", colors=["#F0F0F0"], colorway="white", colorway_group="logo")
     arr = np.zeros((400, 400, 3)); arr[:] = (60, 170, 30)  # painted grass under the logo
     b = make([Placement(kind="image", role="logo", rect=[0.05, 0.85, 0.3, 0.08], asset_id="logo_green")])
+    from app.models import SlotFill
+
+    b.slots = [SlotFill(role="logo", asset_id="logo_green")]
     notes = backing.fit_logo_colorway(bg(tmp_path, arr), b, [green, white])
     assert b.placements[0].asset_id == "logo_white" and notes
+    assert b.slots[0].asset_id == "logo_white"  # the selected-assets sheet shows what ships
 
 
 def test_a_label_on_its_own_pill_is_not_measured_against_the_art(tmp_path):
