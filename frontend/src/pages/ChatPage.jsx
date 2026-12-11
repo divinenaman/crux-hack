@@ -100,12 +100,31 @@ function Thread({ messages }) {
             <p>Describe a flyer, ad or infographic. Drop brand files with the clip to add them to the kit.</p>
           </div>
         )}
-        {messages.map((m) => <Message key={m.id} m={m} />)}
+        {groupSteps(messages).map((m) => <Message key={m.id} m={m} />)}
         {thinking && <div className="chat-thinking"><span /><span /><span /></div>}
         <div ref={end} />
       </div>
     </div>
   );
+}
+
+/** Consecutive cards of the same step (one per variant) read as one card. */
+function groupSteps(messages) {
+  const out = [];
+  messages.forEach((m) => {
+    const prev = out[out.length - 1];
+    if (m.role === "step" && prev?.role === "step" && prev.step === m.step && !m.editor && !prev.editor) {
+      out[out.length - 1] = {
+        ...prev,
+        text: [prev.text, m.text].filter(Boolean).join("\n"),
+        images: [...(prev.images || []), ...(m.images || [])],
+        notes: [...(prev.notes || []), ...(m.notes || [])],
+      };
+      return;
+    }
+    out.push(m);
+  });
+  return out;
 }
 
 function Message({ m }) {

@@ -84,7 +84,8 @@ def test_job_steps_intermediates_and_finals_land_in_the_chat(ws):
     d.mkdir()
     job = Job(id="job_9", brand_id="duo", status="done", selected="job_9_v1",
               trail=[TrailItem(stage="contact", label="v1: 3 element refs", image=png(d / "contact.png")),
-                     TrailItem(stage="layout", label="v1: wireframe ready", image=png(d / "wire.png"))],
+                     TrailItem(stage="layout", label="v1: wireframe ready", image=png(d / "wire.png")),
+                     TrailItem(stage="compose", label="v1: composed", image=png(d / "c.png"))],
               variants=[Variant(id="job_9_v1", status="done", image=png(d / "design.png"),
                                 ref_image=png(d / "ref.png"), history=[png(d / "bg.png")])])
     store.save_job("duo", job)

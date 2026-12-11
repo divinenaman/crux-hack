@@ -34,6 +34,8 @@ STAGE_TITLE = {
     "select": "Winner picked",
     "manifest": "Editable canvas ready",
 }
+# the composed design is shown with its intermediates; the winner in the finals
+SKIP_STAGES = {"compose", "select"}
 
 
 # ── storage ────────────────────────────────────────────────────────────────
@@ -112,6 +114,8 @@ def watch_job(brand_id: str, chat_id: str, job_id: str) -> None:
         if job is None:
             return
         for t in job.trail[seen_trail:]:
+            if t.stage in SKIP_STAGES:
+                continue
             imgs = [i for i in [_img(t.image, t.label)] if i]
             post(brand_id, chat_id, "step", t.label, imgs, step=STAGE_TITLE.get(t.stage, t.stage.title()),
                  notes=t.notes[:6], job_id=job_id)
