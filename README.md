@@ -53,11 +53,24 @@ Earlier pipeline test report: **[docs/TESTING.md](docs/TESTING.md)** (pre layout
    field) **before any pixels are generated**. Creative layouts come from six
    composition archetypes, each with one mandatory rule-break (bleed / overlap /
    tilted piece).
+3b. **Design system** (`layout/system.py`, brand-agnostic) — the plan is set like a
+   designer would: 6% safe margins, a 12-column grid, shared alignment edges, display
+   weight floors, a modular type scale (one size per role, headline ≥ 2× body when the
+   space allows, reading copy ≥ 2.2% of the short side), copy stacked with a rhythm gap,
+   text inset in cards, CTA pills hugging labels, rasters never blown up past 1.25×.
+   `layout/judge.hard_failures` then measures where the glyphs land (overlapping
+   lettering, pieces on text, text flush in its card) and the reasoning model fixes only
+   those. Planning rules are engagement-led: one focal point, one copy block with the CTA
+   under it, a 3-second headline with a hook.
 4. **Fill** — the image model paints the **whole scene around the pieces** from the
    wireframe reference, leaving clean flat colour fields under every text block
    (prompt carries the scene story + per-field hexes + palette and *forbids* any
    text/logos/UI). On API failure the fields fall back to exact flat colours.
-5. **Composite + judge** — pieces are pasted on top in code and a vision judge
+5. **Composite + judge** — after the fill, code measures the painted pixels under each
+   text block: a palette ink if one reads, else a gradient scrim from the nearest edge (or a
+   card mid-canvas); the logo takes the colourway that contrasts with what is under it.
+   A vision judge ranks all variants on engagement (thumb-stop, 3-second read, CTA, craft)
+   to pick the winner. Then pieces are pasted on top in code and a vision judge
    checks what the eye actually sees: unreadable pieces get the smallest remedy
    (ink/container recolour — palette-coordinated, tone-guarded; never a second
    fill), synced back and re-composited.
