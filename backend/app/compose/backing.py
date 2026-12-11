@@ -120,6 +120,61 @@ def _scrim(bg_path: str, rect: list[float], edge: str, tone: str, ink: str) -> b
     return True
 
 
+GLOW_ALPHA = 0.7
+ART_SEPARATION = 1.6  # luminance contrast between art and what is right behind it
+
+
+def _art_lum(png: str) -> float | None:
+    """Median luminance of an asset's opaque pixels."""
+    im = Image.open(png).convert("RGBA")
+    a = np.asarray(im, dtype=np.float32)
+    mask = a[..., 3] > 128
+    if not mask.any():
+        return None
+    return float(np.median(_lum(a[..., :3])[mask]))
+
+
+def separate_art(brand_id: str, bg_path: str, brief: Brief, catalog: list) -> list[str]:
+    """Art the same tone as the paint behind it disappears (an orange flame on an
+    orange sunset). Measure each placed piece against the ring of background
+    around it; when it merges, bake a soft glow of the opposite tone into the
+    background under it. The art layer itself is untouched."""
+    by_id = {a.id: a for a in catalog}
+    im = Image.open(bg_path).convert("RGB")
+    rgb = np.asarray(im, dtype=np.float32)
+    lum = _lum(rgb)
+    H, W = lum.shape
+    notes = []
+    for p in brief.placements:
+        a = by_id.get(p.asset_id)
+        if p.kind != "image" or "logo" in p.role or not a or not a.png:
+            continue
+        al = _art_lum(a.png)
+        if al is None:
+            continue
+        x, y, w, h = p.rect
+        x0, y0 = max(0, int(x * W)), max(0, int(y * H))
+        x1, y1 = min(W, int((x + w) * W)), min(H, int((y + h) * H))
+        under = lum[y0:y1, x0:x1]
+        if not under.size:
+            continue
+        bl = float(np.median(under))
+        if (max(al, bl) + 0.05) / (min(al, bl) + 0.05) >= ART_SEPARATION:
+            continue
+        tone = np.array([20, 24, 34] if al > 0.35 else [255, 255, 255], dtype=np.float32)
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        rx, ry = max(1.0, (x1 - x0) * 0.75), max(1.0, (y1 - y0) * 0.75)
+        yy, xx = np.mgrid[0:H, 0:W]
+        d = ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2
+        alpha = (np.clip(1.0 - d, 0.0, 1.0) ** 1.5 * GLOW_ALPHA)[..., None]
+        rgb = rgb * (1 - alpha) + tone * alpha
+        lum = _lum(rgb)
+        notes.append(f"contrast: {a.name} merged with the paint behind it → soft {'dark' if tone[0] < 128 else 'light'} glow under it")
+    if notes:
+        Image.fromarray(rgb.clip(0, 255).astype("uint8")).save(bg_path)
+    return notes
+
+
 def fit_logo_colorway(bg_path: str, brief: Brief, catalog: list) -> list[str]:
     """Each placed logo takes the colourway variant that contrasts most with
     the pixels actually painted under it (a green logo on green grass vanishes)."""

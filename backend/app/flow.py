@@ -266,6 +266,10 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
                 _log(job, f"{vid}: {n}")
             if swaps:  # redraw the selected-assets sheet with the colourway that ships
                 build_contact_sheet(bid, brief, jdir / f"{vid}_contact.png")
+            from .compose.backing import separate_art
+
+            for n in separate_art(bid, str(bg), brief, store.load_catalog(bid)):
+                _log(job, f"{vid}: {n}")
             for n in back_unreadable_text(str(bg), brief, grammar.palette if grammar else None):
                 _log(job, f"{vid}: {n}")
         except Exception as e:  # measurement must never sink the variant

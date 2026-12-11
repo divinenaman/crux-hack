@@ -106,15 +106,25 @@ def _foreground_lines(brief: Brief, brand_id: str = "") -> list[str]:
         a = store.get_asset(brand_id, p.asset_id) if brand_id else None
         name = (a.name if a else p.role).replace("_", " ")
         size = round(p.rect[2] * p.rect[3] * 100)
+        cols = ", ".join((a.colors or [])[:3]) if a else ""
+        contrast = (f" It is mostly {cols}: the area right around it must contrast with those colours "
+                    "(never the same hue behind it), so it never merges into the scene.") if cols else ""
         lines.append(
             f"A {name} illustration is placed on top at the {_where(p.rect)} (about {size}% of the canvas): "
             "keep that area simple and low-detail so it stands out, and make the scene's light, colour and mood "
-            "relate to it (it belongs in this world) without painting another one."
+            f"relate to it (it belongs in this world) without painting another one.{contrast}"
         )
-    texts = [p for p in brief.placements or [] if p.kind == "text"]
-    if texts:
-        zones = sorted({_where(p.rect) for p in texts})
-        lines.append(f"The copy sits at the {', '.join(zones)}: keep those areas calm, even and uncluttered.")
+    zones: dict[str, set[str]] = {}
+    for p in brief.placements or []:
+        if p.kind == "text":
+            ink = str((p.style or {}).get("color") or "")
+            need = "dark" if ink and is_dark(ink) is False else "light" if ink else "calm"
+            zones.setdefault(need, set()).add(_where(p.rect))
+    for need, where in sorted(zones.items()):
+        what = {"dark": "white or light copy sits there: keep those areas dark, even and uncluttered",
+                "light": "dark copy sits there: keep those areas light, even and uncluttered",
+                "calm": "copy sits there: keep those areas calm, even and uncluttered"}[need]
+        lines.append(f"At the {', '.join(sorted(where))}: {what}.")
     return lines
 
 
