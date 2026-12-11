@@ -24,6 +24,27 @@ DESIGN = {
 }
 
 
+def _systems(monkeypatch, use_case, n=2):
+    flame = Asset(id="flame", name="streak flame", kind="charm", png="x.png", cls="element")
+    monkeypatch.setattr(store, "query_assets", lambda *a, **k: [flame])
+    seen = []
+    monkeypatch.setattr(llm, "chat_text", lambda system, user, **k: seen.append(system) or json.dumps(DESIGN))
+    fastplan.plan_cohorts_llm("duo", use_case, Grammar(brand="Duolingo"), n=n, seed=1)
+    return seen
+
+
+def test_an_infographic_brief_gets_infographic_layouts(monkeypatch):
+    systems = _systems(monkeypatch, "Infographic: 4 stats about how people learn languages")
+    assert all("INFOGRAPHIC" in s for s in systems)
+    assert all("rule-break is MANDATORY" not in s for s in systems)
+    assert len({s for s in systems}) == 2  # each concept gets a different infographic layout
+
+
+def test_an_ad_brief_keeps_the_ad_compositions(monkeypatch):
+    systems = _systems(monkeypatch, "Flyer for the summer streak challenge")
+    assert all("rule-break is MANDATORY" in s for s in systems)
+
+
 def test_the_llm_concept_survives_to_the_cohort(monkeypatch):
     flame = Asset(id="flame", name="streak flame", kind="charm", png="x.png", cls="element")
     monkeypatch.setattr(store, "query_assets", lambda *a, **k: [flame])

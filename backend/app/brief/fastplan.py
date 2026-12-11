@@ -183,7 +183,9 @@ RULES:
 5. Assigned angle: {angle} — commit to it. color_story must match bg_fields colours and the chosen element colourways.
 6. This IS the design: say what each piece is and how it carries the story. Exact asset ids from the pools only.
 
-COMPOSITION — assigned archetype: {comp_name}. {comp_desc}
+{composition}"""
+
+AD_COMPOSITION = """COMPOSITION — assigned archetype: {comp_name}. {comp_desc}
 7. COMPOSITION IS THE DESIGN. A tidy stack of same-margin blocks is a FAIL — this must SURPRISE the creator and leave them in awe:
    - SCALE DRAMA: the biggest piece (headline or lead element) spans 40–70% of ONE canvas dimension; the smallest type is 3–5× smaller than the biggest. Never uniform visual weight.
    - NO MARGIN MONOCULTURE: the three text blocks must NOT share one left edge (or one right edge) — stagger x by >=0.08 between consecutive blocks, and let at least one block use a different align (left/center/right). POSTER CENTER may deliberately centre the statement.
@@ -197,6 +199,42 @@ COMPOSITION — assigned archetype: {comp_name}. {comp_desc}
 8. The archetype IS your skeleton — commit to it fully. Set "archetype" to its name. Every design must read as a DIFFERENT design idea, not one template with new words."""
 
 
+# Infographic layouts: the data is the hero, so clarity replaces rule-breaking.
+INFOGRAPHIC_LAYOUTS = [
+    (
+        "stat_grid",
+        "STAT GRID — title band on top; a 2x2 (or 3-row) grid of stat cards below, each card = rounded shape + icon + huge numeral + short label; logo and source line in a footer band.",
+    ),
+    (
+        "big_number_hero",
+        "BIG NUMBER HERO — one giant headline stat fills 40-55% of the canvas width with its label beneath; 2-3 supporting stats in a row underneath, each with an icon; title above, logo footer.",
+    ),
+    (
+        "vertical_steps",
+        "VERTICAL STEPS — a numbered path running top to bottom (or a zig-zag): 3-5 steps, each = icon + numeral/step number + one-line label, joined by a connector band or dots; title at the top, logo at the end of the path.",
+    ),
+    (
+        "comparison_split",
+        "COMPARISON SPLIT — two unequal columns (before/after, without/with, you/everyone): matching stats face each other across a divider band; the winning side is louder (brand colour); title on top, logo footer.",
+    ),
+]
+
+INFOGRAPHIC_COMPOSITION = """FORMAT — INFOGRAPHIC. Assigned layout: {comp_name}. {comp_desc}
+7. INFOGRAPHIC RULES (they replace ad composition rules):
+   - 3-5 stats, no more. Each stat = a text piece role "stat" (content = the numeral or short figure ONLY, e.g. "34M", "5 min", "92%") + a text piece role "stat_label" (<= 7 words) directly under or beside it + ideally one icon image from element_pool beside it.
+   - The numbers come from the use_case. If it gives none, use clearly plausible, rounded, brand-typical figures and add a text piece role "source" (tiny, bottom) saying "Illustrative figures".
+   - Title = the headline (<= 8 words, what the numbers mean). Optional "sub" one line. A CTA only if the use_case asks for one.
+   - Stats read in a clear order (rows left-to-right, or top-to-bottom); align them on a grid: equal card sizes, shared baselines, consistent gaps. No tilt, no bleed on text, no overlaps.
+   - Stat numerals are the biggest type after the title (or bigger for BIG NUMBER HERO); labels 3-4x smaller.
+   - Cards: rounded shapes (radius 24+) in light tints or brand colours; each stat's text colour must read on its card.
+   - The painted background stays simple: a soft brand-colour scene or gentle illustration around the edges; the stat area stays calm.
+8. Set "archetype" to the layout name."""
+
+
+def is_infographic(use_case: str) -> bool:
+    return bool(re.search(r"\b(infographic|info-graphic|stats?|statistics|data viz|by the numbers|facts and figures)\b", use_case, re.I))
+
+
 def _design_one(use_case: str, elements: list[dict], refs: list[dict], angle: str, brand: str, grammar: Grammar, comp: tuple[str, str]) -> dict:
     palette = grammar.palette or []
     payload = {
@@ -207,8 +245,10 @@ def _design_one(use_case: str, elements: list[dict], refs: list[dict], angle: st
         "element_pool": elements,
         "reference_pool": refs,
     }
+    composition = INFOGRAPHIC_COMPOSITION if is_infographic(use_case) else AD_COMPOSITION
+    system = DESIGN_SYSTEM.replace("{composition}", composition)
     raw = llm.chat_text(
-        DESIGN_SYSTEM.replace("{angle}", angle).replace("{comp_name}", comp[0]).replace("{comp_desc}", comp[1]),
+        system.replace("{angle}", angle).replace("{comp_name}", comp[0]).replace("{comp_desc}", comp[1]),
         json.dumps(payload, ensure_ascii=False),
         model="pro",
         json_mode=True,
@@ -255,7 +295,7 @@ def plan_cohorts_llm(
     if not elements:
         return []
     angles = ANGLES[:]
-    comps = COMPOSITIONS[:]
+    comps = INFOGRAPHIC_LAYOUTS[:] if is_infographic(use_case) else COMPOSITIONS[:]
     rng = random.Random(seed)
     rng.shuffle(angles)
     rng.shuffle(comps)
@@ -293,7 +333,7 @@ def plan_cohorts_llm(
         if promoted_bg:
             fields = sanitize_fields((c.get("bg_fields") or []) + promoted_bg)
         if not any(p.kind == "text" and p.role.replace("text_", "") == "headline" for p in placements):
-            placements, fields = fallback_placements(copy, grammar, catalog, _SKELETON_FOR.get(chosen_comp[i][0], "diagonal_tension"))
+            placements, fields = fallback_placements(copy, grammar, catalog, _SKELETON_FOR.get(chosen_comp[i][0], "poster_center"))
         # coordinate() removed — judge_readability sees the real composite and
         # fixes ink/contrast on the actual painted image, which is more accurate
 
