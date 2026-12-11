@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..fidelity.typo import as_weight, fit_text_block, load_font
+from ..fidelity.typo import as_int, as_line_gap, as_weight, fit_text_block, load_font
 from ..models import Brief, Placement
 from .canvas import _font_path, canvas_size
 
@@ -82,7 +82,7 @@ def _fit(brief: Brief, p: Placement, W: int, H: int, size: int = 0) -> dict:
     st = p.style or {}
     return fit_text_block(_font_path(brief, st), p.content, p.rect[2] * W, max(1.0, p.rect[3] * H),
                           multiline=True, weight=as_weight(st.get("weight")),
-                          line_gap=float(st.get("lineHeight") or 1.15), force_size=size or None)
+                          line_gap=as_line_gap(st.get("lineHeight")), force_size=size or None)
 
 
 def _block_h(fit: dict) -> float:
@@ -158,7 +158,7 @@ def _type_sizes(brief: Brief, texts: list[Placement], W: int, H: int) -> dict[st
         # a size already set (by an earlier pass, or the planner) is the intent and
         # is kept exactly: re-fitting a box tightened to its text, or re-snapping a
         # capped size, would drift the type on every pass
-        g = int((p.style or {}).get("size") or 0)
+        g = as_int((p.style or {}).get("size"), 0)
         if g:
             given[r] = min(given.get(r, 10**6), g)
         else:

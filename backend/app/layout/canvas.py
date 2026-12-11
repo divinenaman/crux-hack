@@ -19,7 +19,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 from .. import store
-from ..fidelity.typo import as_int, as_weight, fit_asset_box, fit_text_block, load_font, resolve_font_path
+from ..fidelity.typo import as_int, as_line_gap, as_weight, fit_asset_box, fit_text_block, load_font, resolve_font_path
 from ..models import Brief, Placement
 
 RATIO_SIZE = {"1:1": (1024, 1024), "4:5": (1024, 1280), "9:16": (1024, 1536), "16:9": (1536, 1024)}
@@ -179,7 +179,7 @@ def _draw_text(im: Image.Image, p: Placement, brief: Brief, W: int, H: int, silh
         return
     fp = _font_path(brief, st)
     weight = as_weight(st.get("weight"))
-    fit = fit_text_block(fp, p.content, w, h, multiline=True, weight=weight, line_gap=float(st.get("lineHeight") or 1.15))
+    fit = fit_text_block(fp, p.content, w, h, multiline=True, weight=weight, line_gap=as_line_gap(st.get("lineHeight")))
     size = as_int(st.get("size"), 0) or fit["size"]
     if st.get("size"):
         fit = fit_text_block(fp, p.content, w, h, multiline=True, weight=weight, force_size=size)

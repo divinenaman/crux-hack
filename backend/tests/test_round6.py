@@ -45,6 +45,13 @@ def test_a_cta_pill_over_the_hero_image_is_a_hard_failure():
     assert any("cta_pill" in f for f in judge.hard_failures(mk(hero, pill)))
 
 
+def test_planner_style_junk_does_not_skip_the_system():
+    out = system.apply(mk(T("headline", [0.1, 0.1, 0.8, 0.12], "30 Days", size="clamp(2.2rem, 6vw, 3.5rem)",
+                            lineHeight="tight", weight="heavy")))
+    st = out.placements[0].style
+    assert isinstance(st["size"], int) and st["size"] > 0
+
+
 def test_the_pass_is_idempotent():
     card = Placement(kind="shape", role="stat_card", rect=[0.06, 0.4, 0.4, 0.25], style={"fill": "#EEEEEE", "shape": "rect"})
     b = mk(T("headline", [0.06, 0.06, 0.88, 0.12], "Duolingo by the Numbers"), T("sub", [0.06, 0.2, 0.7, 0.05], "Small habits"),

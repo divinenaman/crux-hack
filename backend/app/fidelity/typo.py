@@ -47,6 +47,18 @@ def as_weight(v) -> int:
         return 400
 
 
+def as_line_gap(v, default: float = 1.15) -> float:
+    """Tolerant line-height coercion: planners write 1.1, '1.1', 'tight', 'normal'."""
+    named = {"tight": 1.05, "snug": 1.1, "normal": 1.2, "relaxed": 1.35, "loose": 1.5}
+    if isinstance(v, str) and v.strip().lower() in named:
+        return named[v.strip().lower()]
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    return f if 0.8 <= f <= 2.2 else default
+
+
 def as_int(v, default: int = 0) -> int:
     """Tolerant int coercion for style fields (size, padding, strokeWidth…)."""
     if isinstance(v, bool):

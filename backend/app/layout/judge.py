@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .. import llm
 from ..brief.placements import bg_hex_for, contrast_ratio, overlaps
-from ..fidelity.typo import as_weight, fit_text_block, resolve_font_path
+from ..fidelity.typo import as_line_gap, as_weight, fit_text_block, resolve_font_path
 from .canvas import DEFAULT_TEXT_COLOR
 from ..models import Brief, CriticItem, CriticReport, Placement
 
@@ -246,7 +246,7 @@ def ink_rect(t: Placement, brief: Brief) -> list[float]:
     st = t.style or {}
     fp = _font_path(brief, st)
     weight = as_weight(st.get("weight"))
-    fit = fit_text_block(fp, t.content, w, h, multiline=True, weight=weight, line_gap=float(st.get("lineHeight") or 1.15))
+    fit = fit_text_block(fp, t.content, w, h, multiline=True, weight=weight, line_gap=as_line_gap(st.get("lineHeight")))
     size, lines = fit["size"], fit["lines"] or [t.content]
     font = load_font(fp, size, weight)
     line_h = size * fit["line_gap"]

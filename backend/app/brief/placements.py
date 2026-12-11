@@ -131,6 +131,31 @@ _ROLES_TEXT = {"headline", "text_headline", "sub", "text_sub", "subhead", "body"
 ROLE_WEIGHT = {"headline": 900, "stat": 900, "cta": 800, "sub": 700, "stat_label": 700, "body": 600, "source": 500}
 
 
+def clean_text_style(style: dict) -> dict:
+    """Planner styles are untrusted: CSS like 'clamp(2rem, 6vw, 3rem)' or
+    'tight' in numeric fields crashed the layout system. Keep numbers, drop junk."""
+    from ..fidelity.typo import as_weight
+
+    out = dict(style)
+    try:
+        size = int(float(str(out.get("size", "")).strip().removesuffix("px")))
+        out["size"] = size if 6 <= size <= 600 else None
+    except ValueError:
+        out["size"] = None
+    if out.get("size") is None:
+        out.pop("size", None)
+    try:
+        lh = float(str(out.get("lineHeight", "")).strip())
+        out["lineHeight"] = lh if 0.8 <= lh <= 2.2 else None
+    except ValueError:
+        out["lineHeight"] = None
+    if out.get("lineHeight") is None:
+        out.pop("lineHeight", None)
+    if out.get("weight") is not None:
+        out["weight"] = as_weight(out["weight"])
+    return out
+
+
 def content_for(copy: CopyBlock, role: str, content: str = "") -> str:
     r = role.replace("text_", "")
     if r == "headline":
@@ -201,6 +226,7 @@ def sanitize_placements(raw: list, copy: CopyBlock, catalog: list[Asset]) -> tup
                 continue  # duplicate text piece (role variants both map to copy) — drop
             seen_text.add(key)
             style.pop("rotation", None)  # never tilt type
+            style = clean_text_style(style)
             if not style.get("weight"):
                 style["weight"] = ROLE_WEIGHT.get(role.replace("text_", ""), 600)
         if kind == "image":

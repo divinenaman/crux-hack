@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .. import store
-from ..fidelity.typo import as_int, as_weight, fit_text_block
+from ..fidelity.typo import as_int, as_line_gap, as_weight, fit_text_block
 from ..layout.canvas import DEFAULT_TEXT_COLOR, asset_paste_box, canvas_size
 from ..models import Brief, Layer, Manifest, Placement
 
@@ -53,7 +53,7 @@ def _font_style(p: Placement, W: int, H: int) -> dict:
         out["font_path"] = fp
     w_px = max(40.0, p.rect[2] * W)
     h_px = max(16.0, p.rect[3] * H)
-    fit = fit_text_block(fp, p.content, w_px, h_px, weight=out["weight"], line_gap=float(st.get("lineHeight") or 1.15))
+    fit = fit_text_block(fp, p.content, w_px, h_px, weight=out["weight"], line_gap=as_line_gap(st.get("lineHeight")))
     if st.get("size"):
         fit = fit_text_block(fp, p.content, w_px, h_px, weight=out["weight"], force_size=as_int(st.get("size"), 0))
     out["size"] = fit["size"]
