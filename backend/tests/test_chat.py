@@ -78,24 +78,38 @@ def test_the_model_being_down_still_gets_an_answer(ws, monkeypatch):
     assert "couldn't reach the model" in chat.load_chat("duo", c["id"])["messages"][-1]["text"]
 
 
-def test_job_steps_intermediates_and_finals_land_in_the_chat(ws):
+def test_each_variant_lands_as_one_card_with_assets_layout_and_final(ws, monkeypatch):
+    from app import flow
+
+    monkeypatch.setattr(flow, "ensure_variant_drafts", lambda b, j: None)
     c = chat.create_chat("duo")
     d = ws / "imgs"
     d.mkdir()
-    job = Job(id="job_9", brand_id="duo", status="done", selected="job_9_v1",
-              trail=[TrailItem(stage="contact", label="v1: 3 element refs", image=png(d / "contact.png")),
-                     TrailItem(stage="layout", label="v1: wireframe ready", image=png(d / "wire.png")),
-                     TrailItem(stage="compose", label="v1: composed", image=png(d / "c.png"))],
-              variants=[Variant(id="job_9_v1", status="done", image=png(d / "design.png"),
-                                ref_image=png(d / "ref.png"), history=[png(d / "bg.png")])])
+    job = Job(id="job_9", brand_id="duo", status="done", selected="job_9_v2",
+              trail=[TrailItem(stage="brief", label="layout specs locked", notes=["Streak hero", "Calm study"])],
+              variants=[Variant(id=f"job_9_v{i}", status="done", image=png(d / f"job_9_v{i}_design.png"))
+                        for i in (1, 2)])
+    for i in (1, 2):
+        png(d / f"job_9_v{i}_contact.png")
+        png(d / f"job_9_v{i}_layout.png")
     store.save_job("duo", job)
     chat.watch_job("duo", c["id"], "job_9")
     msgs = chat.load_chat("duo", c["id"])["messages"]
-    steps = [m["step"] for m in msgs if m["role"] == "step"]
-    assert steps == ["Selected brand assets", "Layout set on the grid", "Intermediates", "Final designs"]
-    inter = next(m for m in msgs if m.get("step") == "Intermediates")
-    assert [i["caption"].split(" · ")[0] for i in inter["images"]] == ["2", "3", "4"]  # no layout file in this fixture
-    assert chat.load_chat("duo", c["id"])["context"] == {"job_id": "job_9", "draft": "generated"}
+    cards = [m for m in msgs if m.get("variant")]
+    assert [m["step"] for m in msgs if m["role"] == "step"] == ["Concepts planned", "Variant v1", "Variant v2"]
+    assert [i["caption"].split(" · ")[1] for i in cards[0]["images"]] == [
+        "selected brand assets", "layout on the grid", "final, on its own background"]
+    assert [m["draft"] for m in cards] == ["v1", "v2"] and [m["pick"] for m in cards] == [False, True]
+    assert chat.load_chat("duo", c["id"])["context"] == {"job_id": "job_9", "draft": "v2"}  # editing the pick
+
+
+def test_focus_switches_which_variant_the_next_edit_changes(ws, monkeypatch):
+    from app import flow
+
+    monkeypatch.setattr(flow, "ensure_variant_drafts", lambda b, j: None)
+    c = chat.create_chat("duo")
+    chat.focus("duo", c["id"], "job_9", "v1")
+    assert chat.load_chat("duo", c["id"])["context"] == {"job_id": "job_9", "draft": "v1"}
 
 
 def test_a_finished_edit_posts_the_refined_design(ws):

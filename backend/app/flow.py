@@ -374,6 +374,10 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
     _trail(job, "manifest", f"editable canvas: {len(manifest.layers)} layers", winner.id, winner.image, notes=[f"{l.type}:{l.role}" for l in manifest.layers])
     with _lock:
         store.save_job(bid, job)
+    try:
+        ensure_variant_drafts(bid, job.id)
+    except Exception as e:  # the winner stays editable even if a variant manifest fails
+        _log(job, f"variant drafts skipped ({str(e)[:60]})")
     return job
 
 
@@ -432,3 +436,38 @@ def ensure_finalized(brand_id: str, job_id: str) -> None:
 def run_full(brand_id: str, use_case: str, ratio: str = "1:1", folder: str = "") -> Job:
     job = create_job(brand_id, use_case, ratio, folder=folder)
     return run_job(job.id, brand_id, ratio)
+
+
+def variant_draft_id(variant_id: str) -> str:
+    """job_x_v2 -> v2: the draft that edits start from for that variant."""
+    return variant_id.rsplit("_", 1)[-1]
+
+
+def ensure_variant_drafts(brand_id: str, job_id: str) -> None:
+    """Every finished variant gets its own editable draft (layers manifest), so
+    any variant can be iterated on — not only the winner. Idempotent."""
+    with _flock(f"{brand_id}:{job_id}"):
+        job = store.load_job(brand_id, job_id)
+        if not job or job.status not in ("done", "failed"):
+            return
+        have = {e.id for e in job.edits}
+        jdir = store.job_dir(brand_id, job.id)
+        added = False
+        for v in job.variants:
+            did = variant_draft_id(v.id)
+            if did in have or v.status != "done" or not v.image or not v.brief:
+                continue
+            bg = v.history[0] if v.history else v.image
+            manifest = build_manifest(brand_id, job.id, v.id, bg, v.brief)
+            mpath = jdir / "edits" / did / "manifest.json"
+            mpath.parent.mkdir(parents=True, exist_ok=True)
+            mpath.write_text(manifest.model_dump_json(indent=2))
+            job.edits.append(EditDraft(
+                id=did, parent="", instruction=f"variant {did}" + (" (winner)" if v.id == job.selected else ""),
+                kind="variant", image=v.image, manifest=str(mpath), status="done", created=time.time(),
+                notes=[f"{len(manifest.layers)} layers (bg + pieces — separated)"],
+            ))
+            added = True
+        if added:
+            with _lock:
+                store.save_job(brand_id, job)

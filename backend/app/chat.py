@@ -107,29 +107,31 @@ def _img(path: str, caption: str) -> dict | None:
 
 
 def watch_job(brand_id: str, chat_id: str, job_id: str) -> None:
-    """Post every new trail step, each variant's intermediates, then the result."""
-    seen_trail, seen_variants, t0 = 0, set(), time.time()
+    """One card per variant as it lands — selected assets, layout, final image
+    on its background — then a short summary once the run is done."""
+    from .flow import variant_draft_id
+
+    planned, seen, t0 = False, set(), time.time()
     while time.time() - t0 < WATCH_LIMIT_S:
         job = store.load_job(brand_id, job_id)
         if job is None:
             return
-        for t in job.trail[seen_trail:]:
-            if t.stage in SKIP_STAGES:
-                continue
-            imgs = [i for i in [_img(t.image, t.label)] if i]
-            post(brand_id, chat_id, "step", t.label, imgs, step=STAGE_TITLE.get(t.stage, t.stage.title()),
-                 notes=t.notes[:6], job_id=job_id)
-        seen_trail = len(job.trail)
+        brief_steps = [t for t in job.trail if t.stage == "brief" and t.notes]
+        if brief_steps and not planned:
+            planned = True
+            post(brand_id, chat_id, "step", f"{len(brief_steps[-1].notes)} concepts", step="Concepts planned",
+                 notes=brief_steps[-1].notes[:6], job_id=job_id)
         for v in job.variants:
-            if v.status == "done" and v.id not in seen_variants:
-                seen_variants.add(v.id)
-                layout = str(Path(v.image).with_name(f"{v.id}_layout.png")) if v.image else ""
-                imgs = [i for i in [_img(layout, "1 · layout: the real pieces (text, assets, shapes)"),
-                                    _img(v.ref_image, "2 · painter's guide: colour zones only — pieces never go to the painter"),
-                                    _img(v.history[0] if v.history else "", "3 · painted background (separate layer)"),
-                                    _img(v.image, "4 · composed: pieces on top of the background")] if i]
-                post(brand_id, chat_id, "step", f"{v.id.split('_')[-1]}: {v.brief.copy.headline if v.brief else ''}",
-                     imgs, step="Intermediates", job_id=job_id)
+            if v.status != "done" or v.id in seen or not v.image:
+                continue
+            seen.add(v.id)
+            vid = variant_draft_id(v.id)
+            folder = Path(v.image).parent
+            imgs = [i for i in [_img(str(folder / f"{v.id}_contact.png"), "1 · selected brand assets"),
+                                _img(str(folder / f"{v.id}_layout.png"), "2 · layout on the grid"),
+                                _img(v.image, "3 · final, on its own background")] if i]
+            post(brand_id, chat_id, "step", v.brief.copy.headline if v.brief else "", imgs, step=f"Variant {vid}",
+                 variant=vid, job_id=job_id, final=v.image)
         if job.status in ("done", "failed"):
             _post_result(brand_id, chat_id, job)
             return
@@ -137,14 +139,34 @@ def watch_job(brand_id: str, chat_id: str, job_id: str) -> None:
 
 
 def _post_result(brand_id: str, chat_id: str, job) -> None:
+    from .flow import ensure_variant_drafts, variant_draft_id
+
     if job.status == "failed":
         post(brand_id, chat_id, "assistant", f"That run failed: {job.error or 'unknown error'}.", job_id=job.id)
         return
-    imgs = [i for v in job.variants for i in [_img(v.image, ("★ winner · " if v.id == job.selected else "") + v.id.split("_")[-1])] if i]
-    post(brand_id, chat_id, "step", f"{len(imgs)} designs — {job.selected.split('_')[-1]} is the pick. "
-         "Ask me to change anything: copy, colours, layout, background.", imgs, step="Final designs",
-         job_id=job.id, draft="generated", editor=f"/b/{brand_id}/j/{job.id}/e/generated")
-    set_context(brand_id, chat_id, job_id=job.id, draft="generated")
+    ensure_variant_drafts(brand_id, job.id)  # every variant editable, not only the pick
+    pick = variant_draft_id(job.selected) if job.selected else "v1"
+    n = len([v for v in job.variants if v.status == "done"])
+
+    def mark(chat):
+        for m in chat["messages"]:
+            if m.get("job_id") == job.id and m.get("variant"):
+                m["draft"] = m["variant"]  # its layers can open now
+                m["pick"] = m["variant"] == pick
+
+    _update(brand_id, chat_id, mark)
+    post(brand_id, chat_id, "assistant",
+         f"{n} variants ready, {pick} is my pick. I'm editing {pick} — tap “Edit this one” on any variant to switch, "
+         "then tell me what to change.", job_id=job.id)
+    set_context(brand_id, chat_id, job_id=job.id, draft=pick)
+
+
+def focus(brand_id: str, chat_id: str, job_id: str, draft: str) -> None:
+    """Make a variant (or refined draft) the one the next edit applies to."""
+    from .flow import ensure_variant_drafts
+
+    ensure_variant_drafts(brand_id, job_id)
+    set_context(brand_id, chat_id, job_id=job_id, draft=draft)
 
 
 def watch_edit(brand_id: str, chat_id: str, job_id: str, n_before: int) -> None:
@@ -259,6 +281,9 @@ def _dispatch(brand_id: str, chat_id: str, starters: dict):
             if not job_id or not ctx.get("draft"):
                 return "error: there is no finished design to edit yet"
             parent = str(args.get("draft") or ctx["draft"])
+            from .flow import ensure_variant_drafts
+
+            ensure_variant_drafts(brand_id, job_id)
             job = store.load_job(brand_id, job_id)
             n_before = len([e for e in job.edits if e.id.startswith("edit-")]) if job else 0
             starters["edit"](brand_id, job_id, parent, str(args.get("instruction") or ""))

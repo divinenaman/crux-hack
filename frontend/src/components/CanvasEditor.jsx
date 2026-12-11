@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Stage, Layer, Image as KImage, Text, Rect, Ellipse, Group, Label, Tag } from "react-konva";
 import { fileUrl } from "../lib/fileUrl";
 import { openZoom } from "../lib/zoom";
+import { linkedLayers } from "../lib/layers";
 import JudgeDiffPanel from "./JudgeDiffPanel";
 import TrailPanel from "./TrailPanel";
 
@@ -85,6 +86,19 @@ export default function CanvasEditor({ job, manifest, variantId }) {
   }
 
   const update = (i, patch) => setLayers((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+  // move a layer and everything bound to it (a CTA label and its pill, a card
+  // and the text/icons inside it) by the same delta, live while dragging
+  const moveTo = (i, nx, ny) =>
+    setLayers((ls) => {
+      const [x0, y0] = ls[i].bbox;
+      const dx = nx - x0;
+      const dy = ny - y0;
+      if (!dx && !dy) return ls;
+      const linked = new Set([i, ...linkedLayers(i, ls)]);
+      return ls.map((l, idx) =>
+        linked.has(idx) ? { ...l, bbox: [l.bbox[0] + dx, l.bbox[1] + dy, l.bbox[2], l.bbox[3]] } : l
+      );
+    });
 
   const exportPNG = () => {
     const uri = stageRef.current.toDataURL({ pixelRatio: 2 });
@@ -147,7 +161,7 @@ export default function CanvasEditor({ job, manifest, variantId }) {
               if (l.type === "image") {
                 return (
                   <React.Fragment key={i}>
-                    <LayerImage layer={l} x={x} y={y} w={w} h={h} active={active} onSelect={() => setSel(i)} onChange={(p) => update(i, { bbox: p })} />
+                    <LayerImage layer={l} x={x} y={y} w={w} h={h} active={active} onSelect={() => setSel(i)} onChange={(p) => moveTo(i, p[0], p[1])} />
                     {showBox && <RoleBox x={x} y={y} w={w} h={h} role={l.role} color={TYPE_COLOR[l.type]} dashed={!active} />}
                   </React.Fragment>
                 );
@@ -155,13 +169,13 @@ export default function CanvasEditor({ job, manifest, variantId }) {
               if (l.type === "shape") {
                 return (
                   <React.Fragment key={i}>
-                    <LayerShape layer={l} x={x} y={y} w={w} h={h} active={active} onSelect={() => setSel(i)} onChange={(p) => update(i, { bbox: p })} />
+                    <LayerShape layer={l} x={x} y={y} w={w} h={h} active={active} onSelect={() => setSel(i)} onChange={(p) => moveTo(i, p[0], p[1])} />
                     {showBox && <RoleBox x={x} y={y} w={w} h={h} role={l.role} color={TYPE_COLOR[l.type]} dashed={!active} />}
                   </React.Fragment>
                 );
               }
               return (
-                <Group key={i} x={x} y={y} draggable={!l.locked && !baked} onDragEnd={(e) => update(i, { bbox: [e.target.x(), e.target.y(), w, h] })} onClick={() => setSel(i)} onTap={() => setSel(i)} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(-1)}>
+                <Group key={i} x={x} y={y} draggable={!l.locked && !baked} onDragMove={(e) => moveTo(i, e.target.x(), e.target.y())} onDragEnd={(e) => moveTo(i, e.target.x(), e.target.y())} onClick={() => setSel(i)} onTap={() => setSel(i)} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(-1)}>
                   {(active || hovered) && <Rect width={w} height={h} stroke="#00a3e0" dash={[6, 4]} strokeWidth={2} />}
                   {!baked && l.role === "cta" && l.style?.draw_bg !== false && <Rect width={w} height={h} fill="#0b1a3a" cornerRadius={h / 2} />}
                   {!baked && (
@@ -258,7 +272,7 @@ function LayerImage({ layer, x, y, w, h, active, onSelect, onChange }) {
   const img = useImage(fileUrl(layer.src));
   const rot = Number(layer.style?.rotation) || 0; // degrees clockwise, centre-pivoted
   return (
-    <Group x={x} y={y} draggable={!layer.locked} onClick={onSelect} onTap={onSelect} onDragEnd={(e) => onChange([e.target.x(), e.target.y(), w, h])}>
+    <Group x={x} y={y} draggable={!layer.locked} onClick={onSelect} onTap={onSelect} onDragMove={(e) => onChange([e.target.x(), e.target.y(), w, h])} onDragEnd={(e) => onChange([e.target.x(), e.target.y(), w, h])}>
       {active && <Rect width={w} height={h} stroke="#00a3e0" dash={[6, 4]} strokeWidth={2} />}
       {img ? <KImage image={img} width={w} height={h} x={w / 2} y={h / 2} offsetX={w / 2} offsetY={h / 2} rotation={rot} /> : <Rect width={w} height={h} fill="#dfe5f1" />}
     </Group>
@@ -275,7 +289,7 @@ function LayerShape({ layer, x, y, w, h, active, onSelect, onChange }) {
   const rot = Number(st.rotation) || 0; // degrees clockwise, centre-pivoted
   const common = { fill, stroke, strokeWidth, width: w, height: h };
   return (
-    <Group x={x} y={y} draggable={!layer.locked} onClick={onSelect} onTap={onSelect} onDragEnd={(e) => onChange([e.target.x(), e.target.y(), w, h])}>
+    <Group x={x} y={y} draggable={!layer.locked} onClick={onSelect} onTap={onSelect} onDragMove={(e) => onChange([e.target.x(), e.target.y(), w, h])} onDragEnd={(e) => onChange([e.target.x(), e.target.y(), w, h])}>
       {active && <Rect width={w} height={h} stroke="#00a3e0" dash={[6, 4]} strokeWidth={2} />}
       {shape === "circle" ? (
         <Ellipse {...common} radiusX={w / 2} radiusY={h / 2} x={w / 2} y={h / 2} rotation={rot} listening={false} />

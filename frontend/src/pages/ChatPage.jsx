@@ -18,6 +18,7 @@ export default function ChatPage() {
   const navigate = useNavigate();
   const [chats, setChats] = useState([]);
   const [messages, setMessages] = useState([]);
+  const [context, setContext] = useState({});
   const [error, setError] = useState("");
   const total = useRef(0);
 
@@ -39,15 +40,19 @@ export default function ChatPage() {
   // poll the thread for new messages (pipeline steps arrive on their own)
   useEffect(() => {
     if (!chatId) return undefined;
-    total.current = 0;
     setMessages([]);
+    setContext({});
     let alive = true;
+    let last = "";
+    // the whole thread each tick: finished runs update earlier cards (draft, pick)
     const tick = () =>
-      api.chat(brandId, chatId, total.current)
+      api.chat(brandId, chatId, 0)
         .then((c) => {
-          if (!alive || !c.messages.length) return;
-          total.current = c.total;
-          setMessages((m) => [...m, ...c.messages]);
+          const sig = JSON.stringify([c.total, c.context, c.messages[c.messages.length - 1]?.id, c.messages.map((m) => m.draft || "")]);
+          if (!alive || sig === last) return;
+          last = sig;
+          setMessages(c.messages);
+          setContext(c.context || {});
         })
         .catch((e) => alive && setError(String(e.message || e)));
     tick();
@@ -75,15 +80,16 @@ export default function ChatPage() {
         <Link className="chat-classic" to={`/b/${brandId}`}>Classic studio →</Link>
       </aside>
       <section className="chat-main">
-        <Thread messages={messages} />
+        <Thread messages={messages} context={context} onFocus={(jobId, draft) =>
+          api.chatFocus(brandId, chatId, jobId, draft).then(() => setContext({ job_id: jobId, draft }))} />
         {error && <div className="chat-error">{error}</div>}
-        {chatId && <Composer brandId={brandId} chatId={chatId} empty={!messages.length} onSent={refreshList} />}
+        {chatId && <Composer brandId={brandId} chatId={chatId} empty={!messages.length} onSent={refreshList} focused={context.draft} />}
       </section>
     </div>
   );
 }
 
-function Thread({ messages }) {
+function Thread({ messages, context = {}, onFocus }) {
   const end = useRef(null);
   useEffect(() => {
     // braces matter: scrollIntoView returns a Promise in newer browsers, and
@@ -103,8 +109,12 @@ function Thread({ messages }) {
         )}
         {(() => {
           const shown = groupSteps(messages);
-          const latest = [...shown].reverse().find((m) => m.draft)?.id; // the newest result opens its layers
-          return shown.map((m) => <Message key={m.id} m={m} startOpen={m.id === latest} />);
+          // the design being edited opens its layers
+          const current = [...shown].reverse().find((m) => m.draft && m.draft === context.draft && m.job_id === context.job_id)?.id;
+          return shown.map((m) => (
+            <Message key={m.id} m={m} startOpen={m.id === current}
+                     focused={!!m.draft && m.draft === context.draft && m.job_id === context.job_id} onFocus={onFocus} />
+          ));
         })()}
         {thinking && <div className="chat-thinking"><span /><span /><span /></div>}
         <div ref={end} />
@@ -168,7 +178,7 @@ function groupSteps(messages) {
   return out;
 }
 
-function Message({ m, startOpen = false }) {
+function Message({ m, startOpen = false, focused = false, onFocus }) {
   const { brandId } = useParams();
   const [open, setOpen] = useState(startOpen);
   useEffect(() => {
@@ -179,8 +189,15 @@ function Message({ m, startOpen = false }) {
   return (
     <div className={`msg step${open ? " wide" : ""}`}>
       <div className="step-head">
-        <span className="step-kind">{m.step}</span>
+        <span className="step-kind">
+          {m.step}
+          {m.pick && <span className="badge pick">★ pick</span>}
+          {focused && <span className="badge editing">editing</span>}
+        </span>
         <span className="step-actions">
+          {m.draft && !focused && onFocus && (
+            <button className="step-focus" onClick={() => onFocus(m.job_id, m.draft)}>Edit this one</button>
+          )}
           {m.draft && (
             <button className="step-layers" onClick={() => setOpen((o) => !o)}>
               {open ? "Hide layers" : "Layers & export"}
@@ -189,7 +206,6 @@ function Message({ m, startOpen = false }) {
           {m.editor && <Link to={m.editor} className="step-open">Full editor →</Link>}
         </span>
       </div>
-      {open && m.draft && <InlineEditor brandId={brandId} jobId={m.job_id} draft={m.draft} />}
       {m.text && <div className="step-text">{m.text}</div>}
       {!!m.images?.length && (
         <div className="step-imgs">
@@ -201,6 +217,7 @@ function Message({ m, startOpen = false }) {
           ))}
         </div>
       )}
+      {open && m.draft && <InlineEditor brandId={brandId} jobId={m.job_id} draft={m.draft} />}
       {!!m.notes?.length && (
         <details className="step-notes">
           <summary>details</summary>
@@ -236,7 +253,7 @@ function Markdown({ text }) {
   return <>{blocks}</>;
 }
 
-function Composer({ brandId, chatId, empty, onSent }) {
+function Composer({ brandId, chatId, empty, onSent, focused }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const file = useRef(null);
@@ -282,7 +299,7 @@ function Composer({ brandId, chatId, empty, onSent }) {
           <textarea
             rows={1}
             value={text}
-            placeholder="Ask for a design, or a change to the current one…"
+            placeholder={focused ? `Editing ${focused} — ask for a change, or for a new design…` : "Ask for a design…"}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {

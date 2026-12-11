@@ -44,6 +44,7 @@ export const api = {
   newChat: (bid) => post(`/api/brands/${bid}/chats`),
   chat: (bid, cid, after = 0) => get(`/api/brands/${bid}/chats/${cid}?after=${after}`),
   chatSend: (bid, cid, text) => post(`/api/brands/${bid}/chats/${cid}/messages`, { text }),
+  chatFocus: (bid, cid, job_id, draft) => post(`/api/brands/${bid}/chats/${cid}/focus`, { job_id, draft }),
   chatUpload: async (bid, cid, files) => {
     const fd = new FormData();
     Array.from(files || []).forEach((f) => fd.append("files", f));

@@ -223,3 +223,9 @@ input, textarea, select { font-family: inherit; }
 .inline-bar { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #4b5870; margin-bottom: 8px; }
 .inline-canvas { height: 720px; min-height: 0; }
 @media (max-width: 720px) { .msg.step.wide { width: 100%; } .inline-canvas { height: 560px; } }
+
+.badge { margin-left: 8px; padding: 2px 7px; border-radius: 999px; font-size: 10px; letter-spacing: .04em; vertical-align: 1px; }
+.badge.pick { background: #fff4d6; color: #8a5a00; }
+.badge.editing { background: #e3f6ff; color: #075e86; }
+.step-focus { border: 1px solid #d5dcea; background: #fff; color: #0b1a3a; border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.step-focus:hover { border-color: #0b1a3a; }

@@ -500,6 +500,21 @@ def chat_message(brand_id: str, chat_id: str, req: ChatMsgReq):
     return {"ok": True}
 
 
+class FocusReq(BaseModel):
+    job_id: str
+    draft: str
+
+
+@app.post("/api/brands/{brand_id}/chats/{chat_id}/focus")
+def chat_focus(brand_id: str, chat_id: str, req: FocusReq):
+    """Choose the variant / draft the next edit applies to."""
+    _chat_or_404(brand_id, chat_id)
+    if not store.load_job(brand_id, req.job_id):
+        raise HTTPException(404, "job not found")
+    chat_mod.focus(brand_id, chat_id, req.job_id, req.draft)
+    return {"ok": True}
+
+
 @app.post("/api/brands/{brand_id}/chats/{chat_id}/upload")
 async def chat_upload(brand_id: str, chat_id: str, files: list[UploadFile] = File(...)):
     """Brand kit files dropped into the chat: saved, indexed, progress posted."""
