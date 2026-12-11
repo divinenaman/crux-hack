@@ -117,6 +117,8 @@ NVIDIA_TEXT_MODELS = _csv(
 )
 # a hung NIM request is cut off here and the call moves to the next model
 NVIDIA_TIMEOUT_S = float(os.getenv("NVIDIA_TIMEOUT_S", "150"))
+# text calls plan whole designs with reasoning on: they get longer
+NVIDIA_TEXT_TIMEOUT_S = float(os.getenv("NVIDIA_TEXT_TIMEOUT_S", "300"))
 # vision calls (judges, classification) skip nemotron's reasoning phase: ~4x faster
 NVIDIA_VISION_THINKING = os.getenv("NVIDIA_VISION_THINKING", "0") == "1"
 # vision: judges and the edit agent (its tools return images)

@@ -84,8 +84,32 @@ def cls_of(asset: Asset) -> str:
         # a full ad/template-like single with body text is a reference, not a stamp
         if asset.kind in ("single", "illustration") and len(asset.texts or []) >= 3:
             return "reference"
+        # an edge-to-edge opaque picture is a whole scene: stamped into a layout
+        # it shows up as a box with its own background
+        if asset.kind in ("single", "illustration") and _is_full_bleed(asset.png):
+            return "reference"
         return "element"
     return "element"
+
+
+FULL_BLEED_MIN_SIDE = 512
+
+
+def _is_full_bleed(png: str) -> bool:
+    """Large and fully opaque (no cut-out transparency anywhere)."""
+    if not png:
+        return False
+    try:
+        from PIL import Image
+
+        im = Image.open(png)
+        if min(im.size) < FULL_BLEED_MIN_SIDE:
+            return False
+        if im.mode in ("RGBA", "LA") or "transparency" in im.info:
+            return im.convert("RGBA").getchannel("A").getextrema()[0] == 255
+        return True
+    except OSError:
+        return False
 
 
 def _name_tokens(name: str) -> list[str]:

@@ -107,7 +107,8 @@ def _nv_models(role: str, model: str) -> list[str]:
 def _nv_complete(role: str, model: str, **kwargs):
     """Try each model of the role's chain (each key, bounded retries) until one answers."""
     last: Exception | None = None
-    kwargs["timeout"] = min(float(kwargs.get("timeout") or config.NVIDIA_TIMEOUT_S), config.NVIDIA_TIMEOUT_S)
+    cap = config.NVIDIA_TEXT_TIMEOUT_S if role == "text" else config.NVIDIA_TIMEOUT_S
+    kwargs["timeout"] = min(float(kwargs.get("timeout") or cap), cap)
     for m in _nv_models(role, model):
         extra = {}
         if role == "vision" and not config.NVIDIA_VISION_THINKING and "nemotron" in m:

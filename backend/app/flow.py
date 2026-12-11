@@ -241,6 +241,15 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
                 d.rectangle([x, y, x + w, y + h], fill=_field_fill(f))
             im.save(bg)
 
+        # ── readability on the painted pixels, in code: palette ink, else a card ──
+        try:
+            from .compose.backing import back_unreadable_text
+
+            for n in back_unreadable_text(str(bg), brief, grammar.palette if grammar else None):
+                _log(job, f"{vid}: {n}")
+        except Exception as e:  # measurement must never sink the variant
+            _log(job, f"{vid}: readability backing skipped ({str(e)[:60]})")
+
         # ── composite: generated image at the bottom, real pieces on top ──
         img = jdir / f"{vid}_design.png"
         render_composite(str(bg), brief, img, brand_id=bid)
