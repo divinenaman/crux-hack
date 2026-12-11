@@ -223,7 +223,28 @@ def _cap_element(p: Placement, png: str, W: int, H: int) -> list[float]:
 
 
 # ── the pass ───────────────────────────────────────────────────────────────
+MAX_STEPDOWN = 4  # type steps a role may give up to clear a collision
+
+
 def apply(brief: Brief, brand_id: str = "") -> Brief:
+    """Set the plan on the system; where lettering still collides, step the
+    roles involved down the type scale and set it again (code only, bounded)."""
+    from .judge import failing_text_roles
+
+    shrink: dict[str, int] = {}
+    out = _apply_once(brief, brand_id, shrink)
+    for _ in range(MAX_STEPDOWN):
+        roles = {_base(r) for r in failing_text_roles(out)}
+        movable = {r for r in roles if shrink.get(r, 0) < MAX_STEPDOWN}
+        if not movable:
+            break
+        for r in movable:
+            shrink[r] = shrink.get(r, 0) + 1
+        out = _apply_once(brief, brand_id, shrink)
+    return out
+
+
+def _apply_once(brief: Brief, brand_id: str, shrink: dict[str, int]) -> Brief:
     W, H = canvas_size(brief.ratio)
     ps = [p.model_copy(deep=True) for p in brief.placements]
     texts = [p for p in ps if p.kind == "text" and (p.content or "").strip()]
@@ -251,10 +272,12 @@ def apply(brief: Brief, brand_id: str = "") -> Brief:
     for t in free:
         x0, x1 = _snap_x(t.rect[0], t.rect[0] + t.rect[2])
         t.rect = [x0, t.rect[1], x1 - x0, t.rect[3]]
+    icon_w = _icon_slots(ps, shapes)
     for t in texts:
         s = container.get(id(t))
         if s is not None and not _is_pill(s):
-            t.rect = [s.rect[0] + CARD_INSET, t.rect[1], s.rect[2] - 2 * CARD_INSET, t.rect[3]]
+            room = icon_w.get(id(s), 0.0)
+            t.rect = [s.rect[0] + CARD_INSET, t.rect[1], s.rect[2] - 2 * CARD_INSET - room, t.rect[3]]
 
     # 0. characters the font cannot draw become plain equivalents
     for t in texts:
@@ -267,6 +290,12 @@ def apply(brief: Brief, brand_id: str = "") -> Brief:
         if as_weight(st.get("weight")) < floor:
             t.style = {**st, "weight": floor}
     sizes = _type_sizes(brief, texts, W, H)
+    steps = _steps(min(W, H))
+    floor = max(MIN_PX, round(min(W, H) * MIN_FRAC))
+    for r, n in shrink.items():
+        if r in sizes:
+            for _ in range(n):
+                sizes[r] = max(floor if r != "source" else MIN_PX, _snap_down(sizes[r] - 1, steps))
     fits = {}
     for t in texts:
         t.style = {**(t.style or {}), "size": sizes[_base(t.role)]}
@@ -300,7 +329,56 @@ def apply(brief: Brief, brand_id: str = "") -> Brief:
             p.rect = _cap_element(p, png, W, H)
         if "logo" in p.role:
             p.rect = _clamp(p.rect)
+            p.rect = _free_corner(p, ps)
     return brief.model_copy(update={"placements": ps})
+
+
+def _overlaps_any(rect: list[float], others: list[Placement]) -> float:
+    x, y, w, h = rect
+    total = 0.0
+    for o in others:
+        ox, oy, ow, oh = o.rect
+        total += max(0.0, min(x + w, ox + ow) - max(x, ox)) * max(0.0, min(y + h, oy + oh) - max(y, oy))
+    return total
+
+
+def _free_corner(logo: Placement, ps: list[Placement]) -> list[float]:
+    """Keep the logo where it is if it is clear; else the nearest clear corner
+    of the safe area at the same size (least-covered corner if none is clear)."""
+    others = [p for p in ps if p is not logo]
+    if _overlaps_any(logo.rect, others) <= 1e-6:
+        return logo.rect
+    _, _, w, h = logo.rect
+    corners = [[MARGIN, MARGIN, w, h], [1 - MARGIN - w, MARGIN, w, h],
+               [MARGIN, 1 - MARGIN - h, w, h], [1 - MARGIN - w, 1 - MARGIN - h, w, h]]
+    cx, cy = logo.rect[0] + w / 2, logo.rect[1] + h / 2
+    return min(corners, key=lambda r: (_overlaps_any(r, others), abs(r[0] + w / 2 - cx) + abs(r[1] + h / 2 - cy)))
+
+
+ICON_MAX = 0.28  # an icon takes at most this share of its card's width
+
+
+def _icon_slots(ps: list[Placement], shapes: list[Placement]) -> dict[int, float]:
+    """Icons inside a filled card go to one slot: the top-right corner, inset,
+    the same size in every card. Returns the width each card gives up for it."""
+    from .judge import is_solid
+
+    pairs = []
+    for p in ps:
+        if p.kind != "image" or "logo" in p.role:
+            continue
+        for s in shapes:
+            if is_solid(s) and not _is_pill(s) and _inside(p.rect, s.rect):
+                pairs.append((p, s))
+                break
+    if not pairs:
+        return {}
+    side = min(min(p.rect[2], p.rect[3], ICON_MAX * s.rect[2]) for p, s in pairs)
+    room = {}
+    for p, s in pairs:
+        p.rect = [s.rect[0] + s.rect[2] - CARD_INSET - side, s.rect[1] + CARD_INSET, side, side]
+        room[id(s)] = side + GUTTER
+    return room
 
 
 def _is_pill(s: Placement | None) -> bool:
@@ -352,6 +430,7 @@ def _stack(units: list[tuple[Placement, Placement | None]]) -> None:
         else:
             blocks.append([u])
     for blk in blocks:
+        _one_alignment(blk)
         y = max(MARGIN, _unit_rect(blk[0])[1])
         for u in blk:
             _move_unit(u, y - _unit_rect(u)[1])
@@ -361,6 +440,29 @@ def _stack(units: list[tuple[Placement, Placement | None]]) -> None:
         if bottom > 1 - MARGIN:
             for u in blk:
                 _move_unit(u, (1 - MARGIN) - bottom)
+
+
+def _one_alignment(blk: list) -> None:
+    """A copy block reads as one shape: every text takes the lead's alignment
+    and its edge (left edge, centre axis or right edge)."""
+    lead = blk[0][0]
+    align = (lead.style or {}).get("align", "left")
+    lx, _, lw, _ = lead.rect
+    for t, pill in blk[1:]:
+        if pill is not None:
+            continue
+        x, y, w, h = t.rect
+        w = min(w, lw)
+        x = lx if align == "left" else lx + lw - w if align == "right" else lx + (lw - w) / 2
+        t.rect = [x, y, w, h]
+        t.style = {**(t.style or {}), "align": align}
+    for t, pill in blk[1:]:
+        if pill is None:
+            continue
+        dx = (lx - pill.rect[0]) if align == "left" else (lx + lw - pill.rect[0] - pill.rect[2]) if align == "right" \
+            else (lx + lw / 2 - pill.rect[0] - pill.rect[2] / 2)
+        for p in (t, pill):
+            p.rect = [p.rect[0] + dx, p.rect[1], p.rect[2], p.rect[3]]
 
 
 def _stack_in_card(inner: list[Placement], card: Placement) -> None:

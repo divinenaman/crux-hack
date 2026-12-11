@@ -262,33 +262,49 @@ def ink_rect(t: Placement, brief: Brief) -> list[float]:
 
 def hard_failures(brief: Brief) -> list[str]:
     """Overlapping glyphs, a piece on the glyphs, copy outside the canvas or too
-    big for its box. Judged on where the ink lands, not the planned boxes, so a
-    corner overlap (the ad rule-break) or stacked boxes that touch do not fail."""
-    out: list[str] = []
+    big for its box, anything on the logo. Judged on where the ink lands, not the
+    planned boxes, so a corner overlap (the ad rule-break) or stacked boxes that
+    touch do not fail."""
+    return [msg for msg, _ in _failures(brief)]
+
+
+def failing_text_roles(brief: Brief) -> set[str]:
+    """Text roles involved in a hard failure (what the type pass can step down)."""
+    return {r for _, roles in _failures(brief) for r in roles}
+
+
+def _failures(brief: Brief) -> list[tuple[str, tuple[str, ...]]]:
+    out: list[tuple[str, tuple[str, ...]]] = []
+    for lg in [p for p in brief.placements if p.kind == "image" and "logo" in p.role]:
+        for p in brief.placements:
+            if p is lg or p.kind == "text":
+                continue
+            if _cover(p.rect, lg.rect) > 0.02 or _cover(lg.rect, p.rect) > 0.02:
+                out.append((f"{p.kind} {p.role} sits on the logo", ()))
     texts = [p for p in brief.placements if p.kind == "text" and (p.content or "").strip()]
     ink = {id(t): ink_rect(t, brief) for t in texts}
     for i, a in enumerate(texts):
         for b in texts[i + 1:]:
             if _cover(ink[id(a)], ink[id(b)]) > 0.02:
-                out.append(f"text {a.role} overlaps text {b.role}")
+                out.append((f"text {a.role} overlaps text {b.role}", (a.role, b.role)))
     for t in texts:
         x, y, w, h = t.rect
         if x < 0 or y < 0 or x + w > 1.0 or y + h > 1.0:
-            out.append(f"text {t.role} runs outside the canvas")
+            out.append((f"text {t.role} runs outside the canvas", (t.role,)))
         for p in brief.placements:
             if p.kind == "text":
                 continue
             if _is_container(p, t):
                 ix, _, iw, _ = ink[id(t)]
                 if ix - p.rect[0] < CARD_PADDING or p.rect[0] + p.rect[2] - (ix + iw) < CARD_PADDING:
-                    out.append(f"text {t.role} has no padding inside {p.role}")
+                    out.append((f"text {t.role} has no padding inside {p.role}", (t.role,)))
                 continue
             c = _cover(p.rect, ink[id(t)])
             if c > COVER_LIMIT:
-                out.append(f"{p.kind} {p.role} covers {c:.0%} of the {t.role} lettering")
+                out.append((f"{p.kind} {p.role} covers {c:.0%} of the {t.role} lettering", (t.role,)))
     for item in det_check(brief):
         if item.check == "text_fit" and not item.pass_:
-            out.append(item.note)
+            out.append((item.note, ()))
     return out
 
 
