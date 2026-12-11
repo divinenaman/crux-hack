@@ -113,6 +113,7 @@ SLOTS = [
     ("guide", "painter's guide", "{vid}_bg_wire.png"),
 ]
 STATUS = {0: "planning", 1: "laying out", 2: "preparing the painter", 3: "painting the background"}
+PLANNING = "planning the concepts"  # before the planner answers (the longest quiet step)
 
 
 def variant_progress(folder: Path, full_id: str, variant=None) -> dict:
@@ -123,8 +124,10 @@ def variant_progress(folder: Path, full_id: str, variant=None) -> dict:
     if variant is not None and variant.status == "failed":
         return {"images": images, "final": "", "status": "failed"}
     if variant is not None and variant.status == "done" and variant.image:
-        return {"images": images, "final": variant.image, "status": "ready",
-                "text": variant.brief.copy.headline if variant.brief else ""}
+        done = {"images": images, "final": variant.image, "status": "ready"}
+        if variant.brief and variant.brief.copy.headline:  # the headline replaces the concept name
+            done["text"] = variant.brief.copy.headline
+        return done
     return {"images": images, "final": "", "status": STATUS.get(len(images), "composing")}
 
 
@@ -145,25 +148,31 @@ def watch_job(brand_id: str, chat_id: str, job_id: str) -> None:
 
     cards: dict[str, str] = {}  # full variant id -> message id
     shown: dict[str, dict] = {}
+    named = False
     t0 = time.time()
     while time.time() - t0 < WATCH_LIMIT_S:
         job = store.load_job(brand_id, job_id)
         if job is None:
             return
-        planned = [t for t in job.trail if t.stage == "brief" and t.notes]
-        if planned and not cards:
-            notes = planned[-1].notes
-            post(brand_id, chat_id, "step", f"{len(notes)} concepts", step="Concepts planned", notes=notes[:6], job_id=job_id)
-            for i in range(len(notes) or job.n_variants):
+        if not cards:  # the cell shows up at once, before the (slow) planning answers
+            for i in range(max(1, job.n_variants)):
                 full = f"{job.id}_v{i + 1}"
-                m = post(brand_id, chat_id, "step", notes[i].split(" [")[0] if i < len(notes) else "", [],
-                         step=f"Variant {variant_draft_id(full)}", variant=variant_draft_id(full), job_id=job_id,
-                         final="", status="planning")
+                m = post(brand_id, chat_id, "step", "", [], step=f"Variant {variant_draft_id(full)}",
+                         variant=variant_draft_id(full), job_id=job_id, final="", status=PLANNING)
                 cards[full] = m["id"]
+        planned = [t for t in job.trail if t.stage == "brief" and t.notes]
+        if planned and not named:
+            named = True
+            notes = planned[-1].notes
+            for i, (full, mid) in enumerate(cards.items()):
+                _patch_message(brand_id, chat_id, mid, text=notes[i].split(" [")[0] if i < len(notes) else "",
+                               notes=notes[:6] if i == 0 else [])
         folder = store.job_dir(brand_id, job_id)
         by_id = {v.id: v for v in job.variants}
         for full, mid in cards.items():
             state = variant_progress(folder, full, by_id.get(full))
+            if not named and state["status"] == "planning":
+                state = {**state, "status": PLANNING}
             if state != shown.get(full):
                 shown[full] = state
                 _patch_message(brand_id, chat_id, mid, **state)

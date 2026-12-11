@@ -183,10 +183,10 @@ function RunCard({ run, context, onFocus }) {
     <div className={`msg step run${openDraft ? " wide" : ""}`}>
       <div className="step-head">
         <span className="step-kind">{run.variants.length} variant{run.variants.length > 1 ? "s" : ""}</span>
-        {!!run.notes?.length && (
+        {!!(run.notes?.length || run.variants[0]?.notes?.length) && (
           <details className="step-notes inline">
             <summary>concepts</summary>
-            <ul>{run.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+            <ul>{(run.notes?.length ? run.notes : run.variants[0].notes).map((n, i) => <li key={i}>{n}</li>)}</ul>
           </details>
         )}
       </div>

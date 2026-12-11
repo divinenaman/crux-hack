@@ -101,7 +101,7 @@ def test_a_run_shows_its_variant_cards_as_soon_as_concepts_are_planned(ws, monke
     monkeypatch.setattr(flow, "ensure_variant_drafts", lambda b, j: None)
     c = chat.create_chat("duo")
     job = Job(id="job_9", brand_id="duo", status="done", selected="job_9_v2",
-              trail=[TrailItem(stage="brief", label="layout specs locked", notes=["Streak hero [gain]", "Calm study [proof]"])])
+              trail=[TrailItem(stage="brief", label="layout specs locked", notes=["Streak hero [gain]", "Calm study [proof]"])], n_variants=2)
     folder = store.job_dir("duo", "job_9")
     for i in (1, 2):
         png(folder / f"job_9_v{i}_contact.png")
@@ -111,7 +111,8 @@ def test_a_run_shows_its_variant_cards_as_soon_as_concepts_are_planned(ws, monke
     chat.watch_job("duo", c["id"], "job_9")
     msgs = chat.load_chat("duo", c["id"])["messages"]
     cards = [m for m in msgs if m.get("variant")]
-    assert [m["step"] for m in msgs if m["role"] == "step"] == ["Concepts planned", "Variant v1", "Variant v2"]
+    assert [m["step"] for m in msgs if m["role"] == "step"] == ["Variant v1", "Variant v2"]
+    assert cards[0]["text"] == "Streak hero" and cards[0]["notes"] == ["Streak hero [gain]", "Calm study [proof]"]
     assert [m["status"] for m in cards] == ["ready", "ready"]
     assert [i["caption"] for i in cards[0]["images"]] == ["brand assets", "layout"]
     assert cards[0]["final"].endswith("job_9_v1_design.png")
