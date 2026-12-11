@@ -584,8 +584,10 @@ def _cr(a: str, b: str) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
-def _readable_ink(bg: str) -> str:
-    return "#FFFFFF" if _lum(bg) < 140 else "#000856"
+def _readable_ink(bg: str, palette=None) -> str:
+    from . import brand_colors
+
+    return brand_colors.readable_ink(bg, palette)
 
 
 def _rects_overlap(a, b) -> bool:
@@ -607,12 +609,14 @@ def _container_fill(role: str, fills: dict[str, str]) -> str | None:
     return None
 
 
-def judge_wireframe(brief) -> list[str]:
+def judge_wireframe(brief, palette=None) -> list[str]:
     """Deterministic readability judgement of the wireframe (before fill).
 
-    Flags pieces that won't read and remedies them:
+    Flags pieces that won't read and remedies them with the brand's palette:
     - label vs its container shape → change of TEXT colour
-    - text vs the colour field it sits on → change of BACKGROUND (the field)"""
+    - text vs the colour field it sits on → change of TEXT colour when a palette
+      ink reads there (the planned colour story stays), else of the FIELD"""
+    from . import brand_colors
     from .brief.placements import _intent_hex
 
     notes: list[str] = []
@@ -621,20 +625,30 @@ def judge_wireframe(brief) -> list[str]:
         if p.kind != "text" or not (p.content or "").strip():
             continue
         st = dict(p.style or {})
-        ink = st.get("color") or "#000856"
+        ink = st.get("color") or brand_colors.dark_ink(palette)
         cont = _container_fill(p.role, shapes)
         if cont and _cr(ink, cont) < 3.0:
-            new = _readable_ink(cont)
+            new = _readable_ink(cont, palette)
             st["color"] = new
             p.style = st
             notes.append(f"⚠ contrast: {p.role} ink {ink} on {cont} → text set {new}")
             ink = new
+        if cont:
+            continue  # a label reads against its own container, not the field under it
         for f in brief.bg_fields or []:
             if not _rects_overlap(p.rect, f.rect):
                 continue
             fcol = f.color or _intent_hex(f.intent, "")
-            if fcol and _cr(ink, fcol) < 3.0:
-                newf = _field_hex(ink)
+            if not fcol or _cr(ink, fcol) >= 3.0:
+                continue
+            new = brand_colors.ink_that_reads(fcol, palette)
+            if new:
+                st["color"] = new
+                p.style = st
+                notes.append(f"⚠ contrast: {p.role} ink {ink} on field {fcol} → text set {new}")
+                ink = new
+            else:
+                newf = brand_colors.field_for(ink, palette)
                 f.color = newf
                 notes.append(f"⚠ contrast: {p.role} ink {ink} on field {fcol} → background field set {newf}")
     return notes
@@ -650,7 +664,7 @@ def judge_wireframe_layers(manifest: dict) -> tuple[dict, list[str]]:
         if l.get("type") != "text" or l.get("role") in ("background", "design") or not (l.get("content") or "").strip():
             continue
         st = dict(l.get("style") or {})
-        ink = st.get("color") or "#000856"
+        ink = st.get("color") or "#111111"
         cont = _container_fill(l.get("role") or "", shapes)
         if cont and _cr(ink, cont) < 3.0:
             new = _readable_ink(cont)
@@ -791,9 +805,9 @@ def _field_hex(ink: str) -> str:
     try:
         r, g, b = int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
     except Exception:
-        return "#FFF8E7"
+        return "#F7F7F7"
     lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-    return "#000856" if lum > 140 else "#FFF8E7"
+    return "#1A1A1A" if lum > 140 else "#F7F7F7"
 
 
 def wire_from_manifest(manifest: dict, out_path: Path | str) -> str:

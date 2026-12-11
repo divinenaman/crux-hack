@@ -125,6 +125,12 @@ def field_for(rect: list[float], fields: list[BgField]) -> BgField | None:
 _ROLES_TEXT = {"headline", "text_headline", "sub", "text_sub", "subhead", "body", "text_body", "cta", "footer", "legal"}
 
 
+# Default type weight per text role when the planner gives none: display
+# copy heavy, reading copy solid (a variable font otherwise renders at its
+# default instance, which for many brand faces is Light or ExtraLight).
+ROLE_WEIGHT = {"headline": 900, "stat": 900, "cta": 800, "sub": 700, "stat_label": 700, "body": 600, "source": 500}
+
+
 def content_for(copy: CopyBlock, role: str, content: str = "") -> str:
     r = role.replace("text_", "")
     if r == "headline":
@@ -195,6 +201,8 @@ def sanitize_placements(raw: list, copy: CopyBlock, catalog: list[Asset]) -> tup
                 continue  # duplicate text piece (role variants both map to copy) — drop
             seen_text.add(key)
             style.pop("rotation", None)  # never tilt type
+            if not style.get("weight"):
+                style["weight"] = ROLE_WEIGHT.get(role.replace("text_", ""), 600)
         if kind == "image":
             a = by_id.get(asset_id)
             if not a or not a.png:
@@ -415,7 +423,10 @@ def fallback_placements(copy: CopyBlock, grammar: Grammar, catalog: list[Asset],
     """
     sk = _SKELETONS.get(archetype) or _SKELETONS["diagonal_tension"]
     palette = [p.get("hex", "") for p in (grammar.palette or []) if p.get("hex")]
-    ink = "#000856" if "#000856" in palette else (palette[0] if palette else "#111111")
+    from ..brand_colors import dark_ink
+
+    # palette[0] is usually the brand's hero colour, not a text ink: use its darkest swatch
+    ink = dark_ink(palette)
 
     def _fill(tok: str, default: str) -> str:
         return {"@ink": ink, "@palette0": palette[0] if palette else default, "@white": "#FFFFFF"}.get(tok, tok or default)

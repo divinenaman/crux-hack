@@ -191,7 +191,7 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
         proof = jdir / f"{vid}_layout.png"
         # ── readability judgement of the wireframe (before fill) — flag pieces
         #    that won't read; remedy = text colour or background field colour ──
-        for n in edits.judge_wireframe(brief):
+        for n in edits.judge_wireframe(brief, palette=(grammar.palette if grammar else None)):
             _log(job, f"{vid}: {n}")
 
         _log(job, f"{vid}: wireframe — {len(brief.placements)} pieces on the blank canvas")

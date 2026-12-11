@@ -23,7 +23,7 @@ from ..fidelity.typo import as_int, as_weight, fit_asset_box, fit_text_block, lo
 from ..models import Brief, Placement
 
 RATIO_SIZE = {"1:1": (1024, 1024), "4:5": (1024, 1280), "9:16": (1024, 1536), "16:9": (1536, 1024)}
-DEFAULT_TEXT_COLOR = "#000856"
+DEFAULT_TEXT_COLOR = "#111111"  # neutral: planners set brand inks per piece
 
 
 def canvas_size(ratio: str) -> tuple[int, int]:

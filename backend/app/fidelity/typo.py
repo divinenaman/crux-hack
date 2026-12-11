@@ -73,14 +73,31 @@ def load_font(font_path: str | None, size: int, weight: int = 400) -> ImageFont.
             f = ImageFont.load_default(size=size)
         except TypeError:  # older Pillow
             f = ImageFont.load_default()
-    if f and weight >= 700:
-        for setter, arg in (("set_variation_by_name", "Bold"), ("set_variation_by_axes", [700])):
-            try:
-                getattr(f, setter)(arg)
-                break
-            except Exception:
-                continue
+    if f is not None and font_path:
+        _set_weight(f, weight)
     return f
+
+
+def _set_weight(f: ImageFont.FreeTypeFont, weight: int) -> None:
+    """Variable fonts: put the weight axis at `weight` (clamped to the font's
+    range). Without this the face renders at its default instance — Nunito's
+    is ExtraLight — whatever weight was asked for. Static fonts are left alone."""
+    try:
+        axes = f.get_variation_axes()
+    except (OSError, AttributeError):
+        return  # not a variable font
+    values = []
+    for ax in axes:
+        name = ax.get("name")
+        name = name.decode() if isinstance(name, bytes) else str(name or "")
+        if name.lower() in ("weight", "wght"):
+            values.append(max(ax["minimum"], min(ax["maximum"], weight)))
+        else:
+            values.append(ax.get("default", ax["minimum"]))
+    try:
+        f.set_variation_by_axes(values)
+    except OSError as e:
+        print(f"[typo] could not set weight {weight}: {e}", flush=True)
 
 
 def _wrap(font: ImageFont.FreeTypeFont, text: str, max_w: float) -> list[str]:
