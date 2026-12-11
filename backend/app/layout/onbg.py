@@ -20,17 +20,26 @@ from PIL import Image, ImageFilter
 
 from ..models import Brief, Placement
 
+BADGE_RATIO = 3.0  # a shape up to this many times its art's area is a badge, not a backdrop
 MARGIN = 0.06
 STEP = 0.02
-ZONE_BIAS = 0.25  # how much the reserved copy zone is preferred over raw calm
+ZONE_BIAS = 0.6  # the scene was painted to leave this zone open: trust it strongly
 
 
 def busyness(bg_path: str, size: int = 160) -> np.ndarray:
-    """0 (flat) .. 1 (busy) per cell, from edge energy, on a small grid."""
-    im = Image.open(bg_path).convert("L")
-    im = im.resize((size, max(1, round(size * im.height / im.width))))
-    energy = np.asarray(im.filter(ImageFilter.FIND_EDGES).filter(ImageFilter.GaussianBlur(3)), dtype=np.float32)
-    return energy / max(1e-6, float(energy.max()))
+    """0 (flat) .. 1 (busy) per cell: edge energy plus local colour variation
+    (a smooth-shaded subject still has colour; an empty wall has neither)."""
+    rgb = Image.open(bg_path).convert("RGB")
+    rgb = rgb.resize((size, max(1, round(size * rgb.height / rgb.width))))
+    grey = rgb.convert("L")
+    edges = np.asarray(grey.filter(ImageFilter.FIND_EDGES).filter(ImageFilter.GaussianBlur(3)), dtype=np.float32)
+    arr = np.asarray(rgb, dtype=np.float32)
+    mean = np.asarray(rgb.filter(ImageFilter.GaussianBlur(6)), dtype=np.float32)
+    var = np.sqrt(((arr - mean) ** 2).sum(axis=2))
+    var = np.asarray(Image.fromarray(np.clip(var, 0, 255).astype("uint8")).filter(ImageFilter.GaussianBlur(4)), dtype=np.float32)
+    e = edges / max(1e-6, float(edges.max()))
+    v = var / max(1e-6, float(var.max()))
+    return 0.6 * e + 0.4 * v
 
 
 def _mean(busy: np.ndarray, rect: list[float]) -> float:
@@ -72,7 +81,10 @@ def _best_spot(busy: np.ndarray, w: float, h: float, zone: str = "", avoid: list
             r = [float(x), float(y), w, h]
             if any(_overlap(r, a) for a in avoid):
                 continue
-            score = _mean(busy, r) + ZONE_BIAS * _zone_score(r, zone)
+            # the reserved zone wins among similarly calm spots, but a clearly
+            # calmer area wins if the painter did not leave the zone open
+            z = _zone_score(r, zone)
+            score = _mean(busy, r) * (1 + ZONE_BIAS * z) + 0.15 * z
             if score < best_score:
                 best, best_score = r, score
     return best or [MARGIN, MARGIN, w, h]
@@ -86,9 +98,31 @@ def _is_copy(p: Placement, copy_rects: list[list[float]]) -> bool:
     return False
 
 
+def _holds(shape: Placement, p: Placement) -> bool:
+    x, y, w, h = p.rect
+    sx, sy, sw, sh = shape.rect
+    inter = max(0.0, min(x + w, sx + sw) - max(x, sx)) * max(0.0, min(y + h, sy + sh) - max(y, sy))
+    return inter >= 0.6 * max(1e-9, w * h)
+
+
 def place(bg_path: str, brief: Brief) -> list[Placement]:
     busy = busyness(bg_path)
     ps = [p.model_copy(deep=True) for p in brief.placements]
+    # the painting replaces planned backdrops: a shape holding neither copy nor
+    # art (a band, a colour block) would only cover the scene's subject
+    content = [p for p in ps if p.kind in ("text", "image")]
+    texts_now = [p for p in ps if p.kind == "text"]
+
+    def keep(s: Placement) -> bool:
+        if s.kind != "shape":
+            return True
+        if any(_holds(s, t) for t in texts_now):
+            return True  # a card or pill holding copy
+        art = [c for c in content if c.kind == "image" and _holds(s, c)]
+        # a badge around art stays; a card many times the art's size is a backdrop
+        return bool(art) and s.rect[2] * s.rect[3] <= BADGE_RATIO * sum(a.rect[2] * a.rect[3] for a in art)
+
+    ps = [p for p in ps if keep(p)]
     texts = [p.rect for p in ps if p.kind == "text"]
     copy = [p for p in ps if _is_copy(p, texts)]
     taken: list[list[float]] = []
@@ -100,7 +134,11 @@ def place(bg_path: str, brief: Brief) -> list[Placement]:
         taken.append([nx, ny, w, h])
     for p in ps:
         if p.kind == "image" and "logo" not in p.role:
-            spot = _best_spot(busy, p.rect[2], p.rect[3], avoid=taken)
-            p.rect = spot
-            taken.append(spot)
+            holder = next((s for s in ps if s.kind == "shape" and s not in copy and _holds(s, p)), None)
+            unit = [holder, p] if holder is not None else [p]
+            x, y, w, h = _bounds(unit)
+            nx, ny, _, _ = _best_spot(busy, w, h, avoid=taken)
+            for q in unit:  # a card holding art travels with it
+                q.rect = [q.rect[0] + nx - x, q.rect[1] + ny - y, q.rect[2], q.rect[3]]
+            taken.append([nx, ny, w, h])
     return ps

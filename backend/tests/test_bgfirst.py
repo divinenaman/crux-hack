@@ -88,3 +88,26 @@ def test_wins_are_tallied_per_trajectory():
     flow.record_trajectory_result("duo", ["layout", "bg"], "bg")
     stats = flow.record_trajectory_result("duo", ["layout", "bg", "layout"], "layout")
     assert stats == {"layout": {"runs": 2, "wins": 1}, "bg": {"runs": 2, "wins": 1}}
+
+
+def test_a_planned_backdrop_card_is_dropped_and_an_art_card_travels_with_its_art(tmp_path):
+    band = Placement(kind="shape", role="colour_block", rect=[0.06, 0.06, 0.4, 0.3], style={"fill": "#58CC02"})
+    holder = Placement(kind="shape", role="icon_card", rect=[0.1, 0.5, 0.2, 0.2], style={"fill": "#FFFFFF"})
+    icon = Placement(kind="image", role="icon", rect=[0.12, 0.52, 0.16, 0.16], asset_id="book")
+    b = Brief(job_id="j", use_case="x", ratio="4:5", copy=CopyBlock(headline="h"),
+              placements=[band, holder, icon, T("headline", [0.55, 0.1, 0.4, 0.1], "Hi")])
+    out = onbg.place(busy_left(tmp_path), b)
+    roles = [p.role for p in out]
+    assert "colour_block" not in roles
+    h = next(p for p in out if p.role == "icon_card")
+    i = next(p for p in out if p.role == "icon")
+    assert abs((i.rect[0] - h.rect[0]) - 0.02) < 1e-6 and abs((i.rect[1] - h.rect[1]) - 0.02) < 1e-6
+
+
+def test_a_huge_card_around_a_small_icon_is_a_backdrop_and_is_dropped(tmp_path):
+    big = Placement(kind="shape", role="hero_card", rect=[0.06, 0.06, 0.5, 0.5], style={"fill": "#58CC02"})
+    icon = Placement(kind="image", role="icon", rect=[0.4, 0.08, 0.1, 0.1], asset_id="book")
+    b = Brief(job_id="j", use_case="x", ratio="4:5", copy=CopyBlock(headline="h"),
+              placements=[big, icon, T("headline", [0.6, 0.7, 0.3, 0.1], "Hi")])
+    out = onbg.place(busy_left(tmp_path), b)
+    assert "hero_card" not in [p.role for p in out] and "icon" in [p.role for p in out]

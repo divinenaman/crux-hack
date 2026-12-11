@@ -128,7 +128,7 @@ def _scrim(bg_path: str, rect: list[float], edge: str, tone: str, ink: str) -> b
     return True
 
 
-GLOW_ALPHA = 0.7
+GLOW_ALPHA = 0.35  # subtle: a local lift or dip of the painting, never a grey blob
 ART_SEPARATION = 1.6  # luminance contrast between art and what is right behind it
 
 
@@ -169,13 +169,17 @@ def separate_art(brand_id: str, bg_path: str, brief: Brief, catalog: list) -> li
         bl = float(np.median(under))
         if (max(al, bl) + 0.05) / (min(al, bl) + 0.05) >= ART_SEPARATION:
             continue
-        tone = np.array([20, 24, 34] if al > 0.35 else [255, 255, 255], dtype=np.float32)
+        dark_art = al <= 0.35
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        rx, ry = max(1.0, (x1 - x0) * 0.75), max(1.0, (y1 - y0) * 0.75)
+        rx, ry = max(1.0, (x1 - x0) * 0.62), max(1.0, (y1 - y0) * 0.62)
         yy, xx = np.mgrid[0:H, 0:W]
         d = ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2
-        alpha = (np.clip(1.0 - d, 0.0, 1.0) ** 1.5 * GLOW_ALPHA)[..., None]
-        rgb = rgb * (1 - alpha) + tone * alpha
+        alpha = (np.clip(1.0 - d, 0.0, 1.0) ** 2 * GLOW_ALPHA)[..., None]
+        # the painting's own colours lifted (behind dark art) or deepened
+        # (behind light art): same hue, so it reads as light in the scene
+        target = rgb + (255 - rgb) * 0.7 if dark_art else rgb * 0.45
+        rgb = rgb * (1 - alpha) + target * alpha
+        tone = np.array([255, 255, 255] if dark_art else [0, 0, 0], dtype=np.float32)
         lum = _lum(rgb)
         notes.append(f"contrast: {a.name} merged with the paint behind it → soft {'dark' if tone[0] < 128 else 'light'} glow under it")
     if notes:
