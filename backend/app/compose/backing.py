@@ -79,6 +79,76 @@ def _card_rect(group: list[Placement]) -> list[float]:
     return [round(x0, 4), round(y0, 4), round(x1 - x0, 4), round(y1 - y0, 4)]
 
 
+EDGE_ZONE = 0.4  # copy within this share of the top/bottom can ride a scrim
+SCRIM_MIN_W = 0.45  # narrower copy gets a card: a wide gradient for a small label looks odd
+SCRIM_ALPHA = 0.88
+
+
+def _edge_of(rect: list[float]) -> str:
+    x, y, w, h = rect
+    if w < SCRIM_MIN_W:
+        return ""
+    if y + h <= EDGE_ZONE:
+        return "top"
+    if y >= 1 - EDGE_ZONE:
+        return "bottom"
+    return ""
+
+
+def _scrim(bg_path: str, rect: list[float], edge: str, tone: str, ink: str) -> bool:
+    """Bake a gradient (tone, opaque at the edge, fading past the copy) into the
+    background; keep it only if the copy then reads."""
+    im = Image.open(bg_path).convert("RGB")
+    W, H = im.size
+    x, y, w, h = rect
+    reach = (y + h + 0.08) if edge == "top" else (1 - y + 0.08)  # past the copy, then fade out
+    reach_px = max(1, int(min(1.0, reach) * H))
+    solid = int(reach_px * 0.55)  # fully covered behind the copy, then the fade
+    ramp = np.ones(reach_px, dtype=np.float32) * SCRIM_ALPHA
+    ramp[solid:] = SCRIM_ALPHA * (1 - np.linspace(0, 1, reach_px - solid)) ** 1.6
+    alpha = np.zeros(H, dtype=np.float32)
+    if edge == "top":
+        alpha[:reach_px] = ramp
+    else:
+        alpha[H - reach_px:] = ramp[::-1]
+    rgb = np.asarray(im, dtype=np.float32)
+    col = np.array(brand_colors._rgb(tone) or (0, 0, 0), dtype=np.float32)
+    out = rgb * (1 - alpha[:, None, None]) + col * alpha[:, None, None]
+    if _reads(_region(_lum(out), rect), ink) < READS:
+        return False
+    Image.fromarray(out.clip(0, 255).astype("uint8")).save(bg_path)
+    return True
+
+
+def fit_logo_colorway(bg_path: str, brief: Brief, catalog: list) -> list[str]:
+    """Each placed logo takes the colourway variant that contrasts most with
+    the pixels actually painted under it (a green logo on green grass vanishes)."""
+    from ..ingest.groups import colorway_siblings
+
+    rgb = np.asarray(Image.open(bg_path).convert("RGB"), dtype=np.float32)
+    lum = _lum(rgb)
+    by_id = {a.id: a for a in catalog}
+    notes = []
+    for p in brief.placements:
+        a = by_id.get(p.asset_id)
+        if p.kind != "image" or "logo" not in p.role or a is None:
+            continue
+        sibs = [s for s in colorway_siblings(catalog, a) if s.colors]
+        if len(sibs) < 2:
+            continue
+        under = float(np.median(_region(lum, p.rect))) if _region(lum, p.rect).size else 0.5
+
+        def score(s) -> float:
+            ls = brand_colors.luminance(s.colors[0])
+            return (max(ls, under) + 0.05) / (min(ls, under) + 0.05)
+
+        best = max(sibs, key=score)
+        if best.id != a.id and score(best) > score(a) * 1.2:
+            p.asset_id = best.id
+            notes.append(f"logo: {a.colorway or a.id} → {best.colorway or best.id} for the painted background")
+    return notes
+
+
 def back_unreadable_text(bg_path: str, brief: Brief, palette=None) -> list[str]:
     """Fix inks / add cards on `brief` in place; returns human-readable notes."""
     lum = _lum(np.asarray(Image.open(bg_path).convert("RGB"), dtype=np.float32))
@@ -98,7 +168,16 @@ def back_unreadable_text(bg_path: str, brief: Brief, palette=None) -> list[str]:
             notes.append(f"readability: {p.role} ink {ink} → {best} on the painted background")
         else:
             need_card.append(p)
+    carded = []
     for group in _groups(need_card):
+        edge = _edge_of(_card_rect(group))
+        ink = (group[0].style or {}).get("color") or brand_colors.dark_ink(palette)
+        tone = brand_colors.field_for(ink, palette)
+        if edge and _scrim(bg_path, _card_rect(group), edge, tone, ink):
+            notes.append(f"readability: busy art under {', '.join(p.role for p in group)} → {tone} scrim from the {edge} edge")
+        else:
+            carded.append(group)
+    for group in carded:
         inks = [(p.style or {}).get("color") or brand_colors.dark_ink(palette) for p in group]
         fill = brand_colors.field_for(inks[0], palette)
         for p, ink in zip(group, inks):

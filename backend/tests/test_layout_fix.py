@@ -72,3 +72,10 @@ def test_a_clean_layout_costs_no_call(monkeypatch):
     b = brief([0.75, 0.4, 0.15, 0.15])
     fixed, notes = judge.fix_collisions(b, catalog=[])
     assert fixed is b and notes == []
+
+
+def test_a_stroke_only_ring_through_the_lettering_fails():
+    ring = Placement(kind="shape", role="accent_ring", rect=[0.05, 0.05, 0.9, 0.5], style={"shape": "circle", "fill": "none", "stroke": "#FFC800"})
+    b = Brief(job_id="j", use_case="x", copy=CopyBlock(headline="t"), placements=[
+        ring, Placement(kind="text", role="headline", rect=[0.1, 0.1, 0.8, 0.12], content="Fill your August", style={"color": "#111111"})])
+    assert any("accent_ring" in f for f in judge.hard_failures(b))

@@ -187,17 +187,21 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
         with _lock:
             job.status = "composing"
 
-        # ── hard layout failures (text hidden or overlapping) fixed before paint ──
+        # ── design system (grid, margins, type scale, rhythm, honest sizes), then
+        #    hard failures (hidden or overlapping text) fixed, then the system again ──
         try:
+            from .layout import system
             from .layout.judge import fix_collisions
 
+            brief.placements = system.apply(brief, brand_id=bid).placements
             fixed, notes = fix_collisions(brief, store.load_catalog(bid))
             if fixed is not brief:
                 brief.placements, brief.bg_fields = fixed.placements, fixed.bg_fields
+                brief.placements = system.apply(brief, brand_id=bid).placements
             for n in notes:
                 _log(job, f"{vid}: {n}")
         except Exception as e:  # the plan as drawn is still usable
-            _log(job, f"{vid}: layout fix skipped ({str(e)[:60]})")
+            _log(job, f"{vid}: layout system skipped ({str(e)[:60]})")
 
         # ── WIREFRAME: the pieces, positioned on a plain canvas ──
         proof = jdir / f"{vid}_layout.png"
@@ -255,8 +259,10 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
 
         # ── readability on the painted pixels, in code: palette ink, else a card ──
         try:
-            from .compose.backing import back_unreadable_text
+            from .compose.backing import back_unreadable_text, fit_logo_colorway
 
+            for n in fit_logo_colorway(str(bg), brief, store.load_catalog(bid)):
+                _log(job, f"{vid}: {n}")
             for n in back_unreadable_text(str(bg), brief, grammar.palette if grammar else None):
                 _log(job, f"{vid}: {n}")
         except Exception as e:  # measurement must never sink the variant

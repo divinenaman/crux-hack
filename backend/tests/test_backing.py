@@ -40,13 +40,38 @@ def test_a_flat_light_area_flips_the_ink_to_a_palette_dark(tmp_path):
 def test_busy_art_gets_one_card_behind_neighbouring_text(tmp_path):
     rng = np.random.default_rng(0)
     arr = rng.integers(0, 256, (400, 400, 3))  # noise: no single ink reads everywhere
-    b = make([text("headline", [0.1, 0.1, 0.8, 0.15], "#FFFFFF"), text("sub", [0.1, 0.27, 0.6, 0.08], "#FFFFFF")])
+    b = make([text("headline", [0.1, 0.42, 0.8, 0.1], "#FFFFFF"), text("sub", [0.1, 0.54, 0.6, 0.05], "#FFFFFF")])
     backing.back_unreadable_text(bg(tmp_path, arr), b, DUO)
     cards = [p for p in b.placements if p.kind == "shape"]
-    assert len(cards) == 1  # adjacent blocks share one card
+    assert len(cards) == 1  # mid-canvas copy: adjacent blocks share one card
     x, y, w, h = cards[0].rect
-    assert x < 0.1 and y < 0.1 and x + w > 0.9 and y + h > 0.35
+    assert x < 0.1 and y < 0.42 and x + w > 0.9 and y + h > 0.59
     assert cards[0].style["fill"] in ("#4B4B4B", "#FFFFFF") and cards[0].style["radius"] > 0
+
+
+def test_busy_art_under_edge_copy_gets_a_gradient_scrim_not_a_box(tmp_path):
+    rng = np.random.default_rng(2)
+    arr = rng.integers(0, 256, (400, 400, 3))
+    path = bg(tmp_path, arr)
+    b = make([text("headline", [0.08, 0.06, 0.84, 0.12], "#FFFFFF"), text("sub", [0.08, 0.2, 0.7, 0.06], "#FFFFFF")])
+    notes = backing.back_unreadable_text(path, b, DUO)
+    assert not [p for p in b.placements if p.kind == "shape"]
+    after = np.asarray(Image.open(path).convert("RGB"), dtype=float)
+    assert after[:40].mean() < arr[:40].mean() - 40  # darkened behind white copy at the top
+    assert abs(after[-40:].mean() - arr[-40:].mean()) < 2  # far side untouched
+    assert any("scrim" in n for n in notes)
+    assert backing._reads(backing._region(backing._lum(after.astype("float32")), b.placements[0].rect), "#FFFFFF") >= backing.READS
+
+
+def test_the_logo_takes_the_colourway_that_reads_on_the_painted_pixels(tmp_path):
+    from app.models import Asset
+
+    green = Asset(id="logo_green", name="logo green", kind="logo", png="g.png", colors=["#30C000"], colorway="green", colorway_group="logo")
+    white = Asset(id="logo_white", name="logo white", kind="logo", png="w.png", colors=["#F0F0F0"], colorway="white", colorway_group="logo")
+    arr = np.zeros((400, 400, 3)); arr[:] = (60, 170, 30)  # painted grass under the logo
+    b = make([Placement(kind="image", role="logo", rect=[0.05, 0.85, 0.3, 0.08], asset_id="logo_green")])
+    notes = backing.fit_logo_colorway(bg(tmp_path, arr), b, [green, white])
+    assert b.placements[0].asset_id == "logo_white" and notes
 
 
 def test_a_label_on_its_own_pill_is_not_measured_against_the_art(tmp_path):

@@ -223,9 +223,16 @@ def _cover(piece: list[float], text: list[float]) -> float:
     return inter / max(1e-9, tw * th)
 
 
+def is_solid(piece: Placement) -> bool:
+    """A filled shape (a card or pill). Stroke-only rings and outlines are not
+    something text can sit on: their line would cut through the letters."""
+    fill = str((piece.style or {}).get("fill") or "").strip().lower()
+    return piece.kind == "shape" and fill not in ("", "none", "transparent", "null")
+
+
 def _is_container(piece: Placement, text: Placement) -> bool:
-    """A shape the label sits on (cta on cta_pill, a stat on its card)."""
-    return piece.kind == "shape" and _covers(piece.rect, text.rect, frac=0.9)
+    """A filled shape the label sits on (cta on cta_pill, a stat on its card)."""
+    return is_solid(piece) and _covers(piece.rect, text.rect, frac=0.9)
 
 
 def ink_rect(t: Placement, brief: Brief) -> list[float]:
