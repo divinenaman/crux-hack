@@ -84,6 +84,7 @@ class Grammar(BaseModel):
     logo_rules: dict[str, Any] = {}
     safe_zones: dict[str, Any] = {}
     typography: dict[str, str] = {}
+    art_style: str = ""  # one line for the image model: medium + rendering style of the brand's imagery
     donts: list[str] = []
     palette_refs: list[str] = []  # reference asset ids — examples of the palette in use
 

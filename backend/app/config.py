@@ -68,6 +68,11 @@ FAL_T2I_MODEL = os.getenv("FAL_T2I_MODEL", "fal-ai/bytedance/seedream/v5/lite/te
 # Generation resolution tier for the fill stage: "1k" (default) | "2k" | "4k"
 # Scales the base ratio sizes (1:1=1024, 4:5=1024x1280, 9:16=1024x1536, 16:9=1536x1024).
 IMAGE_RES = os.getenv("IMAGE_RES", "1k").lower()
+# What the fill model sees as its reference: "wireframe" (every piece, text
+# included, over transparency) or "fieldmap" (only the colour-control fields on
+# an opaque canvas). Single-reference models such as FLUX.2 klein copy any text
+# they are shown, so they get the fieldmap.
+FILL_REFERENCE = os.getenv("FILL_REFERENCE", "fieldmap" if IMAGE_BACKEND == "cloudflare" else "wireframe")
 _RES_SCALE = {"1k": 1.0, "2k": 1.5, "4k": 2.0}.get(IMAGE_RES, 1.0)
 
 def _res_scale() -> float:
@@ -112,6 +117,8 @@ NVIDIA_TEXT_MODELS = _csv(
 )
 # a hung NIM request is cut off here and the call moves to the next model
 NVIDIA_TIMEOUT_S = float(os.getenv("NVIDIA_TIMEOUT_S", "150"))
+# vision calls (judges, classification) skip nemotron's reasoning phase: ~4x faster
+NVIDIA_VISION_THINKING = os.getenv("NVIDIA_VISION_THINKING", "0") == "1"
 # vision: judges and the edit agent (its tools return images)
 NVIDIA_VISION_MODELS = _csv(
     "NVIDIA_VISION_MODELS", "nvidia/nemotron-3.5-super-vl-120b-a12b,minimaxai/minimax-m3.1-flash"

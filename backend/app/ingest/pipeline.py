@@ -6,7 +6,7 @@ from .. import config, store
 from ..imutil import ensure_raster
 from ..models import Asset, Grammar
 from . import classify, fonts, grid, groups, quality
-from .grammar import extract_grammar_pages
+from .grammar import describe_art_style, extract_grammar_pages
 
 IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".svg"}
 
@@ -307,6 +307,13 @@ def run_ingest(brand_id: str, root: str, on_log=None) -> dict:
     # layout-first classification: element vs reference, colourway groups
     groups.enrich_classification(indexed, grammar)
     grammar.palette_refs = groups.pick_palette_refs(indexed, grammar)
+    if not grammar.art_style:
+        refs = [a.png for a in indexed if a.cls == "reference" and a.png]
+        try:
+            grammar.art_style = describe_art_style(refs)
+            log(f"art style from {min(len(refs), 4)} reference images: {grammar.art_style[:80]}")
+        except Exception as e:  # optional enrichment: the fill still works without it
+            log(f"art style skipped ({str(e)[:60]})")
     store.save_grammar(brand_id, grammar)
 
     final = store.upsert_assets(brand_id, indexed)

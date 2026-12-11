@@ -109,9 +109,14 @@ def _nv_complete(role: str, model: str, **kwargs):
     last: Exception | None = None
     kwargs["timeout"] = min(float(kwargs.get("timeout") or config.NVIDIA_TIMEOUT_S), config.NVIDIA_TIMEOUT_S)
     for m in _nv_models(role, model):
+        extra = {}
+        if role == "vision" and not config.NVIDIA_VISION_THINKING and "nemotron" in m:
+            # nemotron reasons before answering: 400+ hidden tokens (and empty content
+            # when max_tokens is small) per judge call; looking needs no long thought
+            extra = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
         for key in config.NVIDIA_API_KEYS:
             try:
-                return _retry(lambda: _nv_client(key).chat.completions.create(model=m, **kwargs), attempts=2)
+                return _retry(lambda: _nv_client(key).chat.completions.create(model=m, **kwargs, **extra), attempts=2)
             except Exception as e:  # busy, timed out or unavailable: hand over to the next model
                 last = e
                 print(f"[llm] nvidia {m} failed ({str(e)[:120]}); trying next", flush=True)

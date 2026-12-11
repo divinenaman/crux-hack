@@ -215,7 +215,7 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
             variant.fill_model = (
                 config.FAL_IMAGE_MODEL
                 if config.IMAGE_BACKEND == "fal"
-                else config.CF_I2I_MODEL
+                else config.CF_IMAGE_MODEL
                 if config.IMAGE_BACKEND == "cloudflare"
                 else config.IMAGE_MODEL
             )

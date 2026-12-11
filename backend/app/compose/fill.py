@@ -35,8 +35,59 @@ def _size_str(ratio: str) -> str:
     return f"{w}x{h}"
 
 
+FIELDMAP_BASE = "#D9D9D9"  # neutral open area: the model paints the scene here
+
+
+def field_map(brief: Brief, out_path: Path | str) -> str:
+    """Opaque reference carrying only the colour-control fields: the base is a
+    neutral grey (paint the scene here), each bg field is a flat block in its
+    colour (keep it calm and in that colour). No text and no pieces, so a
+    single-reference model has nothing to copy."""
+    from PIL import Image, ImageDraw
+
+    from ..layout.canvas import _brief_size, _rect_px
+
+    W, H = _brief_size(brief)
+    im = Image.new("RGB", (W, H), FIELDMAP_BASE)
+    d = ImageDraw.Draw(im)
+    for f in brief.bg_fields or []:
+        col = f.color or _intent_hex(f.intent, "") or ""
+        if not col:
+            continue
+        x, y, w, h = _rect_px(f.rect, W, H)
+        d.rectangle((x, y, x + w - 1, y + h - 1), fill=col)
+    im.save(out_path)
+    return str(out_path)
+
+
+def _scene_lines(brief: Brief, grammar=None) -> list[str]:
+    lines = []
+    style = getattr(grammar, "art_style", "") if grammar else ""
+    if style:
+        lines.append(f"Art style: {style}.")
+    if brief.bg_story:
+        lines.append(f"Scene: {brief.bg_story}")
+    return lines
+
+
+def fieldmap_prompt(brief: Brief, grammar=None) -> str:
+    """Prompt for the fieldmap reference: short, concrete, no coordinates."""
+    lines = _scene_lines(brief, grammar)
+    lines.append(
+        "Input image 0 is a colour layout. Its flat colour regions are reserved for copy that is "
+        "added later: keep every one of those colour regions in its exact colour, smooth and empty "
+        "(a soft gradient or subtle texture at most). Paint the scene only in the grey area, and "
+        "let it meet the colour regions with clean edges. Do not keep any grey."
+    )
+    if grammar and getattr(grammar, "palette", None):
+        hexes = ", ".join(f"{p.get('name', '')} {p.get('hex', '')}".strip() for p in grammar.palette[:6])
+        lines.append(f"Use the brand palette: {hexes}.")
+    lines.append(_BG_FORBID)
+    return "\n".join(lines)
+
+
 def bg_prompt(brief: Brief, grammar=None) -> str:
-    lines = [
+    lines = _scene_lines(brief, grammar) + [
         "BACKGROUND ONLY. Use the attached transparent layout image as a spatial and visual guide. "
         "Create one coherent, polished campaign scene that complements the visible brand imagery. "
         "The application will composite the exact foreground over your result.",
@@ -99,7 +150,10 @@ def fill_background(
     workdir = Path(workdir) if workdir else Path(out_path).parent
     workdir.mkdir(parents=True, exist_ok=True)
     wire = workdir / f"{Path(out_path).stem}_wire.png"
-    render_layout(brief, wire, brand_id=brand_id, mode="proof")
+    if config.FILL_REFERENCE == "fieldmap":
+        field_map(brief, wire)
+    else:
+        render_layout(brief, wire, brand_id=brand_id, mode="proof")
     grammar = None
     try:
         from .. import store
@@ -107,7 +161,7 @@ def fill_background(
         grammar = store.load_grammar(brand_id) if brand_id else None
     except Exception:
         pass
-    prompt = bg_prompt(brief, grammar)
+    prompt = fieldmap_prompt(brief, grammar) if config.FILL_REFERENCE == "fieldmap" else bg_prompt(brief, grammar)
     if on_prepared:
         on_prepared(prompt, str(wire))
     raw = llm.edit_image(prompt, wire, size=_size_str(getattr(brief, "ratio", "1:1")), strength=0.8)

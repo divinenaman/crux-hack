@@ -82,6 +82,16 @@ def test_a_hung_model_is_cut_off_and_the_sdk_does_not_retry_silently(nv, monkeyp
     assert real.max_retries == 0
 
 
+def test_vision_turns_nemotron_thinking_off_but_text_keeps_it(nv, monkeypatch):
+    monkeypatch.setattr(config, "NVIDIA_VISION_MODELS", ["nvidia/nemotron-vl", "other/vl"])
+    monkeypatch.setattr(config, "NVIDIA_TEXT_MODELS", ["nvidia/nemotron-ultra"])
+    llm.chat_vision("judge", [{"type": "text", "text": "x"}])
+    llm.chat_text("plan", "x")
+    vision, text = nv.calls
+    assert vision["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert "extra_body" not in text
+
+
 def test_a_gateway_only_model_name_falls_back_to_the_role_chain(nv):
     llm.chat_vision("judge", [{"type": "text", "text": "x"}], model="kimi-latest")
     assert nv.calls[0]["model"] == "big/vl"
