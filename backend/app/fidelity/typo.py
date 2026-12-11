@@ -33,11 +33,12 @@ def as_weight(v) -> int:
         return 400
     if isinstance(v, (int, float)):
         return max(100, min(900, int(v)))
-    s = str(v or "").strip().lower()
+    s = str(v or "").strip().lower().replace("-", "").replace(" ", "").replace("_", "")
     named = {
-        "thin": 100, "light": 300, "normal": 400, "regular": 400, "book": 400,
-        "medium": 500, "semibold": 600, "semi-bold": 600, "demi": 600,
-        "bold": 700, "strong": 700, "heavy": 800, "black": 900,
+        "thin": 100, "hairline": 100, "extralight": 200, "ultralight": 200, "light": 300,
+        "normal": 400, "regular": 400, "book": 400, "medium": 500,
+        "semibold": 600, "demibold": 600, "demi": 600,
+        "bold": 700, "strong": 700, "extrabold": 800, "ultrabold": 800, "heavy": 800, "black": 900,
     }
     if s in named:
         return named[s]

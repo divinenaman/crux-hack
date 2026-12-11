@@ -24,6 +24,13 @@ def test_variable_fonts_render_at_the_asked_weight_not_the_default_instance():
     assert ink(default) < ink(regular) < ink(black)
 
 
+def test_weight_names_in_any_spelling():
+    from app.fidelity.typo import as_weight
+
+    assert as_weight("ExtraBold") == as_weight("extra-bold") == as_weight("Extra Bold") == 800
+    assert as_weight("SemiBold") == 600 and as_weight("Black") == 900 and as_weight("ExtraLight") == 200
+
+
 def test_text_roles_get_brand_weights_when_the_planner_gives_none():
     copy = CopyBlock(headline="Keep your streak", sub="All August", body=["One lesson a day"], cta="Start")
     raw = [
