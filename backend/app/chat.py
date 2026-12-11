@@ -110,9 +110,9 @@ def _img(path: str, caption: str) -> dict | None:
 SLOTS = [
     ("assets", "brand assets", "{vid}_contact.png"),
     ("layout", "layout", "{vid}_layout.png"),
-    ("guide", "painter's guide", "{vid}_bg_wire.png"),
+    ("background", "background", "{vid}_bg.png"),  # the separate painted layer behind the pieces
 ]
-STATUS = {0: "planning", 1: "laying out", 2: "preparing the painter", 3: "painting the background"}
+STATUS = {0: "planning", 1: "laying out", 2: "painting the background", 3: "composing"}
 PLANNING = "planning the concepts"  # before the planner answers (the longest quiet step)
 
 

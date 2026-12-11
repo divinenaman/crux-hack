@@ -167,9 +167,7 @@ function InlineEditor({ brandId, jobId, draft }) {
 const STEP_SLOTS = [
   ["assets", "brand assets", "The brand elements picked for this concept."],
   ["layout", "layout", "The design set on the grid: real text, assets and shapes, before any painting."],
-  ["guide", "painter's guide",
-    "The only image the background model is shown: your artwork and the colour zones, no text and no logo " +
-    "(it would copy them as garbled letters). It paints the scene around the art; the real pieces go on top."],
+  ["background", "background", "The painted background on its own: a separate layer, every piece sits on top of it."],
 ];
 
 /** One cell per run: every variant of a job side by side — the final image
@@ -207,7 +205,11 @@ function RunCard({ run, context, onFocus }) {
             <div className="run-title"><b>{v.variant}</b> {v.text}</div>
             <div className="run-steps">
               {STEP_SLOTS.map(([slot, label, help]) => {
-                const im = (v.images || []).find((x) => x.slot === slot || x.caption === label);
+                let im = (v.images || []).find((x) => x.slot === slot || x.caption === label);
+                if (!im && slot === "background" && v.final) {
+                  // cards from before this slot existed: the layer sits next to the final
+                  im = { path: v.final.replace(/_design\.png$/, "_bg.png") };
+                }
                 return (
                   <figure key={slot} title={help}>
                     {im ? (

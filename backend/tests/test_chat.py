@@ -86,11 +86,11 @@ def test_variant_slots_fill_in_as_each_step_lands(ws):
     png(folder / "job_9_v1_contact.png")
     png(folder / "job_9_v1_layout.png")
     st = chat.variant_progress(folder, "job_9_v1")
-    assert [i["slot"] for i in st["images"]] == ["assets", "layout"] and st["status"] == "preparing the painter"
-    png(folder / "job_9_v1_bg_wire.png")
+    assert [i["slot"] for i in st["images"]] == ["assets", "layout"] and st["status"] == "painting the background"
+    png(folder / "job_9_v1_bg.png")
     png(folder / "job_9_v1_design.png")
     st = chat.variant_progress(folder, "job_9_v1")  # a composite on disk is not final until the variant is done
-    assert st["final"] == "" and st["status"] == "painting the background"
+    assert st["final"] == "" and st["status"] == "composing"
     done = Variant(id="job_9_v1", status="done", image=str(folder / "job_9_v1_design.png"))
     assert chat.variant_progress(folder, "job_9_v1", done)["final"].endswith("job_9_v1_design.png")
 
