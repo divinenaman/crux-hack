@@ -334,9 +334,9 @@ def fix_collisions(brief: Brief, catalog: list, rounds: int = 2) -> tuple[Brief,
         try:
             raw = llm.chat_text(ADJUST_SYSTEM, json.dumps(payload, ensure_ascii=False), model="pro", json_mode=True)
             data = json.loads(re.sub(r"^```(?:json)?|```$", "", (raw or "").strip(), flags=re.M).strip() or "{}")
-        except (ValueError, RuntimeError) as e:
-            notes.append(f"layout fix unavailable ({str(e)[:60]})")
-            break
+        except (ValueError, RuntimeError) as e:  # malformed or missing answer: ask again
+            notes.append(f"layout fix answer unusable ({str(e)[:60]}); asking again")
+            continue
         ps, promoted = sanitize_placements(data.get("placements") or [], current.copy, catalog)
         if not ps:
             break

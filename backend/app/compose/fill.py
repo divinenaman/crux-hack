@@ -23,7 +23,9 @@ _BG_FORBID = (
     "character anywhere in the image. The real copy is composited on top in code; any text you "
     "paint will collide with it and ruin the ad. Render ONLY pure visual scene — people, objects, "
     "textures, light, colour, abstract shapes. Never draw any brand's mascot or trademarked "
-    "character (the real brand artwork is placed separately); invent generic people and objects."
+    "character (the real brand artwork is placed separately); invent generic people and objects. "
+    "Leave out anything that normally carries writing — signs, shop fronts, carts, posters, book "
+    "covers, screens, jerseys, plates — and never scatter letter- or symbol-shaped confetti."
 )
 
 

@@ -272,9 +272,25 @@ def _failure_score(fails: list[str]) -> float:
     return score
 
 
+def _seat_cta_labels(ps: list[Placement]) -> None:
+    """A CTA pill with no label inside takes the nearest CTA text planned beside
+    it (an empty button next to floating words reads as two broken pieces)."""
+    labels = [p for p in ps if p.kind == "text" and _base(p.role) == "cta"]
+    for pill in [p for p in ps if p.kind == "shape" and _is_pill(p)]:
+        if any(_inside(t.rect, pill.rect) for t in labels):
+            continue
+        px, py, pw, ph = pill.rect
+        free = [t for t in labels if not any(_inside(t.rect, q.rect) for q in ps if q.kind == "shape" and _is_pill(q))]
+        if not free:
+            continue
+        t = min(free, key=lambda t: abs(t.rect[0] + t.rect[2] / 2 - px - pw / 2) + abs(t.rect[1] + t.rect[3] / 2 - py - ph / 2))
+        t.rect = [px + PILL_PAD_X, py + PILL_PAD_Y, max(0.05, pw - 2 * PILL_PAD_X), max(0.02, ph - 2 * PILL_PAD_Y)]
+
+
 def _apply_once(brief: Brief, brand_id: str, shrink: dict[str, int]) -> Brief:
     W, H = canvas_size(brief.ratio)
     ps = [p.model_copy(deep=True) for p in brief.placements]
+    _seat_cta_labels(ps)
     texts = [p for p in ps if p.kind == "text" and (p.content or "").strip()]
     shapes = [p for p in ps if p.kind == "shape"]
     container: dict[int, Placement] = {}
