@@ -106,7 +106,8 @@ prompt ─▶ composition archetypes (LLM T=0.85; 6 styles + rule-break doctrine
 | LiteLLM gateway — `open-fast` (default text; `pro` alias) | archetypes, copy, design specs (T=0.85), edit classification |
 | LiteLLM — `kimi-latest` (vision) | post-fill readability judge (palette + `bg_tone` guard) |
 | Fal.ai — Seedream 5.0 Lite Edit (default image model) | background fills from a layout reference; exact text and brand elements are composited as separate layers |
-| Cloudflare Workers AI | optional image backend when selected in configuration |
+| Cloudflare Workers AI — FLUX.2 klein (free) | `IMAGE_BACKEND=cloudflare`: one reference (a text-free colour-field map), exact size, several accounts rotate on quota |
+| NVIDIA NIM (free) | `LLM_TEXT_BACKEND=nvidia`: text/planning → nemotron-3-ultra (reasoning), vision/judges/edit agent → nemotron-3.5-super-vl (thinking off); each role falls back to minimax-m3.1-flash |
 
 Details + module map + constraints: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
