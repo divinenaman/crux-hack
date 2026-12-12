@@ -71,22 +71,28 @@ Hard limits (the machinery needs them):
 - kind "shape": style {{"shape": "rect"|"circle"|"pill", "fill": "#hex", "stroke": "#hex", "strokeWidth": n, "radius": n}}; small pieces on top of the scene (a pill, a card, a ring), never a full-canvas background.
 - bg_prompt = the complete, standalone prompt for the painter: scene, art style, palette by colour name, light and mood, and where it stays calm for the copy (light behind dark text, dark behind light text), with a setting at each image's position. The painter cannot write: no lettering, numbers, signs, screens, labels or symbol-shaped confetti anywhere, never the brand's assets, logo or characters (the real ones go on top), and nothing already placed (a placed flame means no painted flames).
 
+The user reads your plan and may edit it before anything is made, so disclose the whole design: the design language, what each colour does, how the pieces are arranged and why each piece is where it is.
+
 Output ONLY JSON:
 {{"name": str, "idea": str, "insight": str, "trend": str, "focal": str,
+ "design_language": {{"mood": "<the feeling, in a sentence>", "typography": "<fonts, weights, scale and contrast between levels>", "shapes": "<corner radii, pills, cards, lines: the shape vocabulary>", "imagery": "<illustration or photo style, rendering, light, texture>"}},
+ "composition": "<3-5 sentences: how the pieces are arranged on the canvas, the reading order, balance, alignment and where space is left open>",
+ "palette_roles": [{{"hex": "#hex", "use": "<what this colour does: background, headline ink, CTA, accent>"}}],
  "copy_zone": "top"|"bottom"|"left"|"right"|"top left"|"top right"|"bottom left"|"bottom right",
  "image_plan": "<5-8 sentences: the finished image as the viewer sees it, where the eye goes, and why each asset is where it is>",
  "bg_prompt": str, "palette": ["#hex"],
  "copy": {{"headline": str, "sub": str, "body": [str], "cta": str}},
- "placements": [{{"kind": "text"|"image"|"shape", "role": str, "rect": [x, y, w, h], "content": str, "asset_id": str, "style": {{}}}}],
+ "placements": [{{"kind": "text"|"image"|"shape", "role": str, "rect": [x, y, w, h], "content": str, "asset_id": str, "style": {{}}, "why": "<one line: why this piece, here, at this size>"}}],
  "palette_refs": [str]}}
 {format}"""
 
 
 def _design_one(use_case: str, elements: list[dict], refs: list[dict], angle: str, grammar: Grammar,
-                k: int, n: int, layout: tuple[str, str] | None = None, today: str = "") -> dict:
+                k: int, n: int, layout: tuple[str, str] | None = None, today: str = "", ratio: str = "") -> dict:
     """One variant's concept; asked again when the answer is unusable."""
     payload = {
         "request": use_case,
+        "canvas_ratio": ratio or "1:1",  # width:height — rects are fractions of this canvas
         "brand": grammar.brand,
         "palette": grammar.palette or [],
         "typography": grammar.typography or {},
@@ -157,6 +163,25 @@ def is_infographic(use_case: str) -> bool:
     return bool(re.search(r"\b(infographic|info-graphic|stats?|statistics|data viz|by the numbers|facts and figures)\b", use_case, re.I))
 
 
+DESIGN_LANGUAGE_KEYS = ("mood", "typography", "shapes", "imagery")
+
+
+def _design_language(raw) -> dict[str, str]:
+    """The director's design language, strings only, known keys only."""
+    if not isinstance(raw, dict):
+        return {}
+    return {k: str(raw[k]).strip()[:600] for k in DESIGN_LANGUAGE_KEYS if isinstance(raw.get(k), str) and raw[k].strip()}
+
+
+def _palette_roles(raw) -> list[dict[str, str]]:
+    """[{hex, use}] with a real hex; anything else is dropped."""
+    out = []
+    for r in raw if isinstance(raw, list) else []:
+        if isinstance(r, dict) and re.fullmatch(r"#[0-9A-Fa-f]{6}", str(r.get("hex") or "")):
+            out.append({"hex": r["hex"].upper(), "use": str(r.get("use") or "")[:160]})
+    return out[:8]
+
+
 def plan_cohorts_llm(
     brand_id: str,
     use_case: str,
@@ -165,6 +190,7 @@ def plan_cohorts_llm(
     seed: int | None = None,
     folder: str = "",
     trajectories: list[str] | None = None,
+    ratio: str = "",
 ) -> list[Cohort]:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -208,7 +234,7 @@ def plan_cohorts_llm(
     ideas: dict[int, dict] = {}
     with ThreadPoolExecutor(max_workers=max(1, n)) as ex:
         futs = {
-            ex.submit(_design_one, use_case, elements, refs, chosen[i], grammar, i + 1, n, chosen_layout[i], today): i
+            ex.submit(_design_one, use_case, elements, refs, chosen[i], grammar, i + 1, n, chosen_layout[i], today, ratio): i
             for i in range(n)
         }
         for fut in as_completed(futs):
@@ -266,6 +292,9 @@ def plan_cohorts_llm(
                 bg_prompt=bg_prompt,
                 focal=str(c.get("focal") or ""),
                 palette=[h for h in (c.get("palette") or []) if isinstance(h, str) and h.startswith("#")][:5],
+                design_language=_design_language(c.get("design_language")),
+                composition=str(c.get("composition") or "")[:2000],
+                palette_roles=_palette_roles(c.get("palette_roles")),
                 trajectory=(trajectories or ["layout"])[i % len(trajectories or ["layout"])],
             )
         )

@@ -8,9 +8,16 @@ message is one of
                reference, painted background, designs, refined edits)
 
 The agent (NVIDIA NIM, OpenAI-compatible tool calling via llm.chat_agent) has
-four tools: generate, edit, find_assets and brand_info. Generation and edits
-run in the background; watchers turn the job's trail and drafts into step
-messages as they land, so the thread shows the work as it happens.
+four tools: propose_design, edit, find_assets and brand_info. Nothing is made
+without the user's say-so:
+
+  propose_design → a proposal card (brief, number of variants, aspect ratio)
+  approve        → the creative director plans each variant (no painting)
+  plan card      → the user reads and edits each plan (copy, scene, assets)
+  generate       → the pipeline paints and composes exactly those plans
+
+Planning, generation and edits run in the background; watchers turn the job's
+trail and drafts into step messages as they land.
 """
 from __future__ import annotations
 
@@ -274,10 +281,101 @@ def watch_ingest(brand_id: str, chat_id: str, state_of) -> None:
         time.sleep(POLL_S)
 
 
+# ── proposal → plan → generate (the user approves each step) ───────────────
+RATIOS = ("1:1", "4:5", "9:16", "16:9")
+MAX_VARIANTS = 4
+
+
+def _ratio(value) -> str:
+    return value if value in RATIOS else "4:5"
+
+
+def _variants(value) -> int:
+    try:
+        return max(1, min(MAX_VARIANTS, int(value or 2)))
+    except (TypeError, ValueError):
+        return 2
+
+
+class ProposalError(ValueError):
+    """The proposal is not in a state that allows this step."""
+
+
+def _claim(brand_id: str, chat_id: str, msg_id: str, frm: str, to: str, **fields) -> dict:
+    """Move one proposal card from status `frm` to `to` atomically (a double
+    click starts nothing twice); returns the card as it was."""
+    found: dict = {}
+
+    def apply(chat):
+        for m in chat["messages"]:
+            if m["id"] == msg_id and m.get("kind") == "proposal":
+                if m.get("status") != frm:
+                    raise ProposalError(f"this proposal is {m.get('status')}, not {frm}")
+                found.update(m)
+                m.update(status=to, **fields)
+                return
+        raise ProposalError("no such proposal")
+
+    _update(brand_id, chat_id, apply)
+    return found
+
+
+def approve_proposal(brand_id: str, chat_id: str, msg_id: str, starters: dict,
+                     brief: str = "", ratio: str = "", variants=None) -> str:
+    """The user approved (maybe with another ratio, count or brief): plan the
+    concepts in the background. Returns the job id."""
+    card = load_chat(brand_id, chat_id) or {}
+    current = next((m for m in card.get("messages", []) if m["id"] == msg_id), {})
+    brief = (brief or current.get("brief") or "").strip()
+    if not brief:
+        raise ProposalError("the brief is empty")
+    ratio, n = _ratio(ratio or current.get("ratio")), _variants(variants or current.get("variants"))
+    _claim(brand_id, chat_id, msg_id, "pending", "planning", brief=brief, ratio=ratio, variants=n)
+    job_id = starters["create"](brand_id, brief, ratio, n)
+    _patch_message(brand_id, chat_id, msg_id, job_id=job_id)
+    set_context(brand_id, chat_id, job_id=job_id, draft="")
+    threading.Thread(target=_plan, args=(brand_id, chat_id, msg_id, job_id, starters), daemon=True).start()
+    return job_id
+
+
+def _plan(brand_id: str, chat_id: str, msg_id: str, job_id: str, starters: dict) -> None:
+    try:
+        job = starters["plan"](job_id, brand_id)
+        ok = job is not None and job.status == "planned" and job.plans
+        error = "" if ok else (getattr(job, "error", "") or "no usable plan")
+    except Exception as e:  # the card must leave "planning" whatever happens
+        log.exception("[%s] planning %s failed", chat_id, job_id)
+        ok, error = False, str(e)[:300]
+    if ok:
+        _patch_message(brand_id, chat_id, msg_id, status="planned")
+    else:
+        _patch_message(brand_id, chat_id, msg_id, status="failed", error=error)
+
+
+def generate_from_plan(brand_id: str, chat_id: str, msg_id: str, edits: list, starters: dict) -> str:
+    """The user approved the plan (with their edits): paint and compose it."""
+    from .brief.plan_edit import apply_edits
+
+    card = next((m for m in (load_chat(brand_id, chat_id) or {}).get("messages", []) if m["id"] == msg_id), None)
+    if not card or card.get("kind") != "proposal" or not card.get("job_id"):
+        raise ProposalError("no planned proposal")
+    job = store.load_job(brand_id, card["job_id"])
+    if job is None or job.status != "planned" or not job.plans:
+        raise ProposalError("the plan is not ready")
+    ids = {a.id for a in store.load_catalog(brand_id)}
+    plans = apply_edits(job.plans, edits, ids)  # raises PlanEditError before anything changes
+    _claim(brand_id, chat_id, msg_id, "planned", "generating")
+    job.plans, job.n_variants = plans, len(plans)
+    store.save_job(brand_id, job)
+    starters["run"](brand_id, job.id, job.ratio)
+    threading.Thread(target=watch_job, args=(brand_id, chat_id, job.id), daemon=True).start()
+    return job.id
+
+
 # ── the agent ───────────────────────────────────────────────────────────────
 TOOLS = [
     {"type": "function", "function": {
-        "name": "generate", "description": "Design new marketing visuals (flyer, ad, social post, poster, infographic) for the brand.",
+        "name": "propose_design", "description": "Propose new marketing visuals (flyer, ad, social post, poster, infographic) for the brand. Shows the user a card to approve (they can change the number of variants and the aspect ratio); nothing is made until they approve and then approve the plan.",
         "parameters": {"type": "object", "properties": {
             "brief": {"type": "string", "description": "What to make and what it should say: format, offer, audience, key facts or stats. Carry the user's facts (offers, prices, codes, dates, names) and explicit design directions over word for word."},
             "ratio": {"type": "string", "enum": ["1:1", "4:5", "9:16", "16:9"]},
@@ -298,10 +396,10 @@ TOOLS = [
 ]
 
 SYSTEM = """You are the design assistant for the brand {brand}. You make marketing visuals by calling tools. Today is {today}.
-- To make something new, call generate with a full brief (format, message, facts). Keep every fact the user gave (offers, prices, codes, dates, names) and every explicit direction about the design word for word; do not add facts or design choices of your own, and do not restate the brand kit (colours, fonts, logo rules): the designer already has it. Pick a ratio that fits (flyer 4:5, story 9:16, post 1:1, banner 16:9) and 2 variants unless asked.
+- To make something new, call propose_design with a full brief (format, message, facts). The user approves it and then reviews the plan before anything is painted. Keep every fact the user gave (offers, prices, codes, dates, names) and every explicit direction about the design word for word; do not add facts or design choices of your own, and do not restate the brand kit (colours, fonts, logo rules): the designer already has it. Pick a ratio that fits (flyer 4:5, story 9:16, post 1:1, banner 16:9) and 2 variants unless asked.
 - To change the current design, call edit with the change in plain words. Current design: {current}.
 - Use find_assets to show the brand's assets and brand_info for its rules when it helps.
-- Generation takes several minutes; the progress shows up in the chat on its own. After calling a tool, reply in one or two short sentences saying what you started. Do not invent results.
+- After propose_design, tell the user in one short sentence to check the settings and approve. Generation takes several minutes once they do; the progress shows up in the chat on its own. Do not invent results.
 - If the request is unclear, ask one short question instead of calling a tool."""
 
 
@@ -332,17 +430,15 @@ def _dispatch(brand_id: str, chat_id: str, starters: dict):
         log.info("[%s] tool %s %s", chat_id, name, json.dumps(args)[:200])
         chat = load_chat(brand_id, chat_id) or {}
         ctx = chat.get("context", {})
-        if name == "generate":
+        if name == "propose_design":
             brief = str(args.get("brief") or "").strip()
             if not brief:
                 return "error: a brief is required"
-            ratio = args.get("ratio") if args.get("ratio") in ("1:1", "4:5", "9:16", "16:9") else "4:5"
-            n = max(1, min(4, int(args.get("variants") or 2)))
-            job_id = starters["generate"](brand_id, brief, ratio, n)
-            set_context(brand_id, chat_id, job_id=job_id, draft="")
-            threading.Thread(target=watch_job, args=(brand_id, chat_id, job_id), daemon=True).start()
-            return (f"started job {job_id}: {n} variants at {ratio}. NOT done yet: it takes several minutes "
-                    "and each step will appear in the chat. Tell the user it has started, not that it is ready.")
+            ratio, n = _ratio(args.get("ratio")), _variants(args.get("variants"))
+            post(brand_id, chat_id, "step", brief, step="Design proposal", kind="proposal",
+                 brief=brief, ratio=ratio, variants=n, status="pending")
+            return (f"proposal shown: {n} variants at {ratio}. NOTHING is being made yet: the user must approve it "
+                    "(and may change the variants or ratio), then review the plan. Ask them to check and approve.")
         if name == "edit":
             job_id = ctx.get("job_id")
             if not job_id or not ctx.get("draft"):

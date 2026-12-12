@@ -8,7 +8,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import config, edits, flow, store
 from .models import EditDraft
@@ -489,17 +489,19 @@ class ChatMsgReq(BaseModel):
     text: str
 
 
-def _start_generate(brand_id: str, brief: str, ratio: str, n: int) -> str:
-    job = flow.create_job(brand_id, brief, ratio, n, "")
-    threading.Thread(target=_run_safe, args=(job.id, brand_id, ratio), daemon=True).start()
-    return job.id
+def _create_job(brand_id: str, brief: str, ratio: str, n: int) -> str:
+    return flow.create_job(brand_id, brief, ratio, n, "").id
+
+
+def _start_run(brand_id: str, job_id: str, ratio: str) -> None:
+    threading.Thread(target=_run_safe, args=(job_id, brand_id, ratio), daemon=True).start()
 
 
 def _start_edit(brand_id: str, job_id: str, parent: str, instruction: str) -> None:
     threading.Thread(target=_edit_safe, args=(brand_id, job_id, parent, instruction), daemon=True).start()
 
 
-CHAT_STARTERS = {"generate": _start_generate, "edit": _start_edit}
+CHAT_STARTERS = {"create": _create_job, "plan": flow.plan_job, "run": _start_run, "edit": _start_edit}
 
 
 def _chat_or_404(brand_id: str, chat_id: str) -> dict:
@@ -563,3 +565,42 @@ async def chat_upload(brand_id: str, chat_id: str, files: list[UploadFile] = Fil
     threading.Thread(target=chat_mod.watch_ingest,
                      args=(brand_id, chat_id, lambda: _ingest_state.get(brand_id)), daemon=True).start()
     return res
+
+
+class ApproveReq(BaseModel):
+    brief: str = Field("", max_length=4000)
+    ratio: str = ""
+    variants: int = Field(0, ge=0, le=chat_mod.MAX_VARIANTS)
+
+
+@app.post("/api/brands/{brand_id}/chats/{chat_id}/proposals/{msg_id}/approve")
+def approve_proposal(brand_id: str, chat_id: str, msg_id: str, req: ApproveReq):
+    """Proposal approved (with the user's ratio / variant count): plan only."""
+    _chat_or_404(brand_id, chat_id)
+    if req.ratio and req.ratio not in chat_mod.RATIOS:
+        raise HTTPException(400, f"ratio must be one of {', '.join(chat_mod.RATIOS)}")
+    try:
+        job_id = chat_mod.approve_proposal(brand_id, chat_id, msg_id, CHAT_STARTERS,
+                                           brief=req.brief, ratio=req.ratio, variants=req.variants or None)
+    except chat_mod.ProposalError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"ok": True, "job_id": job_id}
+
+
+class PlanEditsReq(BaseModel):
+    edits: list[dict] = Field(default_factory=list, max_length=chat_mod.MAX_VARIANTS)
+
+
+@app.post("/api/brands/{brand_id}/chats/{chat_id}/proposals/{msg_id}/generate")
+def generate_from_plan(brand_id: str, chat_id: str, msg_id: str, req: PlanEditsReq):
+    """Plan approved (with the user's edits): paint and compose it."""
+    from .brief.plan_edit import PlanEditError
+
+    _chat_or_404(brand_id, chat_id)
+    try:
+        job_id = chat_mod.generate_from_plan(brand_id, chat_id, msg_id, req.edits, CHAT_STARTERS)
+    except PlanEditError as e:
+        raise HTTPException(400, str(e)) from e
+    except chat_mod.ProposalError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"ok": True, "job_id": job_id}

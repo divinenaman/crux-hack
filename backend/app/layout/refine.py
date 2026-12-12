@@ -85,6 +85,8 @@ def plan_context(brief: Brief) -> str:
         ("Insight", brief.insight),
         ("Visual trend", brief.trend),
         ("Treatment (follow its intent)", brief.image_plan),
+        ("Design language", "; ".join(f"{k}: {v}" for k, v in (brief.design_language or {}).items())),
+        ("Composition", brief.composition),
         ("Focal point", brief.focal),
         ("Palette", ", ".join(brief.palette or [])),
         ("Headline", getattr(copy, "headline", "")),

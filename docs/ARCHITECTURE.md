@@ -329,7 +329,8 @@ workspace/              runtime data (brand kits under assets/ — not shipped; 
 
 | Commit | Updates |
 |--------|---------|
-| _uncommitted_ | **lean pipeline**: campaign extraction, fallback planners (fast/deep/skeletons), composition archetypes, grid + type-scale snapping, pre-fill contrast forcing (`judge_wireframe`), scrims/cards/glows (`backing`), and the post-composite readability judge removed from generation; one creative-director call per variant (request verbatim); the review pass (`layout/refine.py`) now owns readability (ink/pill recolour, logo colourway). Sections above that describe the removed steps are historical. |
+| _uncommitted_ | **approve before generating (chat)**: the agent's `propose_design` tool posts a proposal card (brief, variants, ratio); approve plans only (`flow.plan_job` → `job.plans`); the user edits each plan (copy, idea, scene, swap/remove assets — `brief/plan_edit.py`) and then generates; `run_job` paints the approved plans. The planner now gets the canvas ratio. |
+| d9ed838 | **lean pipeline**: campaign extraction, fallback planners (fast/deep/skeletons), composition archetypes, grid + type-scale snapping, pre-fill contrast forcing (`judge_wireframe`), scrims/cards/glows (`backing`), and the post-composite readability judge removed from generation; one creative-director call per variant (request verbatim); the review pass (`layout/refine.py`) now owns readability (ink/pill recolour, logo colourway). Sections above that describe the removed steps are historical. |
 | `7a14c69` | wireframe-driven compose, text replace pass, screenshot-critique overlay fitting (pre-fill-repaint) |
 | `bdfb901` | docs: architecture notes |
 | `d0f1ae4` | **wireframe-to-fill pipeline** (fill paints the whole scene around pieces — masked inpaint/hole-fill retired), **op-based edit agent** (9 ops, `read_asset` tool, verbatim vs generated copy), **studio + recipe UX** (staged trail, copyable fill prompt, ref image) |

@@ -84,6 +84,9 @@ def _cohort_to_brief(job: Job, c: Cohort) -> Brief:
         bg_prompt=c.bg_prompt,
         palette=c.palette,
         focal=c.focal,
+        design_language=c.design_language,
+        composition=c.composition,
+        palette_roles=c.palette_roles,
     )
     return brief
 
@@ -99,6 +102,45 @@ def create_job(brand_id: str, use_case: str, ratio: str = "1:1", n_variants: int
         ratio=ratio,
         n_variants=max(1, min(6, n_variants)),
     )
+    store.save_job(brand_id, job)
+    return job
+
+
+def _design_concepts(job: Job, grammar, n_var: int) -> list[Cohort]:
+    """The creative director: one LLM call per variant, the request verbatim,
+    full freedom inside the brand and what the user asked for."""
+    cohorts: list[Cohort] = []
+    for attempt in range(2):
+        try:
+            cohorts = plan_cohorts_llm(job.brand_id, job.use_case, grammar, n=n_var, folder=job.folder,
+                                       trajectories=config.TRAJECTORIES, ratio=job.ratio)
+        except Exception as e:
+            _log(job, f"design planning failed ({str(e)[:80]})")
+        if cohorts:
+            break
+        _log(job, "no usable concept — asking the creative director again")
+    cohorts = [c for c in cohorts if c.placements]
+    if not cohorts:
+        raise RuntimeError("the planner returned no usable concept (no brand elements, or the model is unavailable)")
+    return cohorts
+
+
+def plan_job(job_id: str, brand_id: str) -> Job:
+    """Plan only: the concepts are saved on the job for the user to review and
+    edit; nothing is painted until run_job is called."""
+    job = store.load_job(brand_id, job_id)
+    if not job:
+        raise ValueError(f"unknown job {job_id}")
+    job.status, job.error, job.plans = "planning", "", []
+    store.save_job(brand_id, job)
+    try:
+        t0 = time.time()
+        job.plans = _design_concepts(job, store.load_grammar(brand_id), max(1, min(6, job.n_variants or 2)))
+        job.status = "planned"
+        _log(job, f"planned {len(job.plans)} concepts in {time.time() - t0:.1f}s — waiting for approval")
+    except Exception as e:
+        job.status, job.error = "failed", str(e)[:300]
+        _log(job, f"planning failed: {job.error}")
     store.save_job(brand_id, job)
     return job
 
@@ -139,23 +181,13 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
     n_var = max(1, min(6, job.n_variants or 4))
 
     t0 = time.time()
-    _log(job, f"designing {n_var} concepts, folder='{job.folder or 'all'}'")
-    _trail(job, "brief", f"designing {n_var} distinct concepts")
-    # ── the creative director: one LLM call per variant, the request verbatim,
-    #    full freedom inside the brand and what the user asked for ──
-    cohorts: list[Cohort] = []
-    for attempt in range(2):
-        try:
-            cohorts = plan_cohorts_llm(bid, job.use_case, grammar, n=n_var, folder=job.folder,
-                                       trajectories=config.TRAJECTORIES)
-        except Exception as e:
-            _log(job, f"design planning failed ({str(e)[:80]})")
-        if cohorts:
-            break
-        _log(job, "no usable concept — asking the creative director again")
-    cohorts = [c for c in cohorts if c.placements]
-    if not cohorts:
-        raise RuntimeError("the planner returned no usable concept (no brand elements, or the model is unavailable)")
+    if job.plans:  # approved in the chat (and maybe edited): paint exactly these
+        cohorts = [c.model_copy(deep=True) for c in job.plans]
+        _log(job, f"building {len(cohorts)} approved concepts")
+    else:
+        _log(job, f"designing {n_var} concepts, folder='{job.folder or 'all'}'")
+        _trail(job, "brief", f"designing {n_var} distinct concepts")
+        cohorts = _design_concepts(job, grammar, n_var)
     _log(job, f"planned {len(cohorts)} layout cohorts in {time.time() - t0:.2f}s")
     _trail(
         job,

@@ -53,8 +53,9 @@ def test_the_request_reaches_the_planner_verbatim(monkeypatch):
     users = []
     monkeypatch.setattr(llm, "chat_text", lambda system, user, **k: users.append(json.loads(user)) or json.dumps(DESIGN))
     ask = "Variant 1 - 'My New Year resolution: learn a language'. Feather Green #58CC02."
-    fastplan.plan_cohorts_llm("duo", ask, Grammar(brand="Duolingo"), n=1)
+    fastplan.plan_cohorts_llm("duo", ask, Grammar(brand="Duolingo"), n=1, ratio="9:16")
     assert users[0]["request"] == ask
+    assert users[0]["canvas_ratio"] == "9:16"  # rects are fractions: the planner must know the shape
 
 
 def test_an_unusable_concept_is_asked_again(monkeypatch):
@@ -85,3 +86,21 @@ def test_the_llm_concept_survives_to_the_cohort(monkeypatch):
 
 def test_an_occasion_in_the_request_is_shown_in_the_picture_by_default():
     assert "occasion or season" in fastplan.DESIGN_SYSTEM and "unless the user says otherwise" in fastplan.DESIGN_SYSTEM
+
+
+def test_the_plan_discloses_design_language_composition_colours_and_reasons(monkeypatch):
+    flame = Asset(id="flame", name="streak flame", kind="charm", png="x.png", cls="element")
+    monkeypatch.setattr(store, "query_assets", lambda *a, **k: [flame])
+    design = {
+        **DESIGN,
+        "design_language": {"mood": "warm, celebratory", "typography": "Nunito 800 headline", "secret": "dropped", "shapes": 3},
+        "composition": "Headline top, flame centre, CTA bottom.",
+        "palette_roles": [{"hex": "#58cc02", "use": "CTA pill"}, {"hex": "green", "use": "not a hex"}],
+        "placements": [{**DESIGN["placements"][0], "why": "the promise reads first"}, DESIGN["placements"][1]],
+    }
+    monkeypatch.setattr(llm, "chat_text", lambda system, user, **k: json.dumps(design))
+    [c] = fastplan.plan_cohorts_llm("duo", "flyer", Grammar(brand="Duolingo"), n=1)
+    assert c.design_language == {"mood": "warm, celebratory", "typography": "Nunito 800 headline"}
+    assert c.composition == "Headline top, flame centre, CTA bottom."
+    assert c.palette_roles == [{"hex": "#58CC02", "use": "CTA pill"}]
+    assert c.placements[0].why == "the promise reads first"

@@ -129,6 +129,7 @@ class Placement(BaseModel):
     content: str = ""
     asset_id: str = ""
     style: dict[str, Any] = {}
+    why: str = ""  # the planner's reason for this piece and its place (shown to the user)
 
 
 class BgField(BaseModel):
@@ -171,6 +172,9 @@ class Brief(BaseModel):
     copy_zone: str = ""  # where the painting leaves open space for the copy
     trajectory: str = "layout"  # "layout" (layout, then paint around) | "bg" (paint, then layout on top)
     image_plan: str = ""  # the director's treatment of the finished image (shown to the user; context for every step)
+    design_language: dict[str, str] = {}  # mood, typography, shapes, imagery (the director's design language)
+    composition: str = ""  # how the pieces are arranged: reading order, balance, open space
+    palette_roles: list[dict[str, str]] = []  # [{hex, use}]: what each colour does
     bg_prompt: str = ""  # the planner's own prompt for the background painting
     palette: list[str] = []  # the colours this design uses, dominant first
     focal: str = ""  # the single thing the eye lands on first
@@ -198,6 +202,9 @@ class Cohort(BaseModel):
     copy_zone: str = ""  # where the painting leaves open space for the copy
     trajectory: str = "layout"  # "layout" (layout, then paint around) | "bg" (paint, then layout on top)
     image_plan: str = ""  # the director's treatment of the finished image (shown to the user; context for every step)
+    design_language: dict[str, str] = {}  # mood, typography, shapes, imagery (the director's design language)
+    composition: str = ""  # how the pieces are arranged: reading order, balance, open space
+    palette_roles: list[dict[str, str]] = []  # [{hex, use}]: what each colour does
     bg_prompt: str = ""  # the planner's own prompt for the background painting
     palette: list[str] = []  # the colours this design uses, dominant first
     focal: str = ""  # the single thing the eye lands on first
@@ -293,8 +300,9 @@ class Job(BaseModel):
     use_case: str = ""
     ratio: str = "1:1"
     n_variants: int = 4
-    status: Literal["pending", "briefing", "composing", "judging", "fixing", "selecting", "delivering", "editing", "done", "failed"] = "pending"
+    status: Literal["pending", "planning", "planned", "briefing", "composing", "judging", "fixing", "selecting", "delivering", "editing", "done", "failed"] = "pending"
     variants: list[Variant] = []
+    plans: list[Cohort] = []  # approved concepts (chat: planned, reviewed and edited before any painting)
     trail: list[TrailItem] = []
     edits: list[EditDraft] = []
     selected: str = ""

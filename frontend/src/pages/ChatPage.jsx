@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, fileUrl } from "../api";
 import { zoomProps } from "../lib/zoom";
 import AutofixButton from "../components/AutofixButton";
+import ProposalCard from "../components/ProposalCard";
 import CanvasEditor from "../components/CanvasEditor";
 
 const POLL_MS = 1500;
@@ -49,7 +50,7 @@ export default function ChatPage() {
     const tick = () =>
       api.chat(brandId, chatId, 0)
         .then((c) => {
-          const sig = JSON.stringify([c.total, c.context, c.messages[c.messages.length - 1]?.id, c.messages.map((m) => m.draft || "")]);
+          const sig = JSON.stringify([c.total, c.context, c.messages[c.messages.length - 1]?.id, c.messages.map((m) => `${m.draft || ""}|${m.status || ""}`)]);
           if (!alive || sig === last) return;
           last = sig;
           setMessages(c.messages);
@@ -91,6 +92,7 @@ export default function ChatPage() {
 }
 
 function Thread({ messages, context = {}, onFocus }) {
+  const { brandId, chatId } = useParams();
   const end = useRef(null);
   useEffect(() => {
     // braces matter: scrollIntoView returns a Promise in newer browsers, and
@@ -113,7 +115,9 @@ function Thread({ messages, context = {}, onFocus }) {
           // the design being edited opens its layers
           const current = [...shown].reverse().find((m) => m.draft && m.draft === context.draft && m.job_id === context.job_id)?.id;
           return shown.map((m) =>
-            m.role === "run" ? (
+            m.kind === "proposal" ? (
+              <ProposalCard key={m.id} m={m} brandId={brandId} chatId={chatId} />
+            ) : m.role === "run" ? (
               <RunCard key={m.id} run={m} context={context} onFocus={onFocus} />
             ) : (
               <Message key={m.id} m={m} startOpen={m.id === current}
@@ -301,6 +305,10 @@ function groupSteps(messages) {
   const out = [];
   messages.forEach((m) => {
     const prev = out[out.length - 1];
+    if (m.kind === "proposal") {  // each proposal is its own card
+      out.push(m);
+      return;
+    }
     if (m.variant) {
       if (prev?.role === "run" && prev.job_id === m.job_id) {
         out[out.length - 1] = { ...prev, variants: [...prev.variants, m] };

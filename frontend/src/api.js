@@ -2,8 +2,13 @@ import { fileUrl } from "./lib/fileUrl";
 
 export { fileUrl };
 
-const J = (r) => {
-  if (!r.ok) throw new Error(r.statusText || "request failed");
+const J = async (r) => {
+  if (!r.ok) {
+    // the server's own reason (FastAPI "detail") reads better than the status text
+    const body = await r.json().catch(() => null);
+    const detail = body && typeof body.detail === "string" ? body.detail : "";
+    throw new Error(detail || r.statusText || "request failed");
+  }
   return r.json();
 };
 const post = (url, body) =>
@@ -45,6 +50,10 @@ export const api = {
   newChat: (bid) => post(`/api/brands/${bid}/chats`),
   chat: (bid, cid, after = 0) => get(`/api/brands/${bid}/chats/${cid}?after=${after}`),
   chatSend: (bid, cid, text) => post(`/api/brands/${bid}/chats/${cid}/messages`, { text }),
+  approveProposal: (bid, cid, mid, { brief, ratio, variants }) =>
+    post(`/api/brands/${bid}/chats/${cid}/proposals/${mid}/approve`, { brief, ratio, variants }),
+  generateFromPlan: (bid, cid, mid, edits) =>
+    post(`/api/brands/${bid}/chats/${cid}/proposals/${mid}/generate`, { edits }),
   chatFocus: (bid, cid, job_id, draft) => post(`/api/brands/${bid}/chats/${cid}/focus`, { job_id, draft }),
   chatUpload: async (bid, cid, files) => {
     const fd = new FormData();

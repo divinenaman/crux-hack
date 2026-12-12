@@ -14,6 +14,7 @@ to plan and render the foreground **before** generating pixels.
 Brief + brand kit
   → Ingest: assets, metadata, palette, typography, rules
   → Plan: creative director LLM per variant: concept, copy, placements, scene prompt
+    (chat: the user approves the proposal, then reviews and edits the plans)
   → Proof: transparent PNG of the foreground at final positions
   → Generate: background scene guided by the proof
   → Review: vision judge fixes placement and readability (≤ 2 rounds)
@@ -87,6 +88,36 @@ pill's fill (preferring the brand palette); switch the logo's colourway.
 The **Auto-fix placement** button on a chat card runs one more pass on that draft
 (`POST /api/brands/{brand}/jobs/{job}/autofix` with `{parent, chat_id}`); the
 result is a new child draft, and a repeat run is told which fixes did not fit.
+
+## Chat: the user approves before anything is made
+
+In the brand chat the agent never starts a run itself. Its `propose_design`
+tool posts a **proposal card** (`backend/app/chat.py`, `frontend/src/components/ProposalCard.jsx`):
+
+1. **Proposal** — the brief, number of variants (1–4) and aspect ratio
+   (`1:1`, `4:5`, `9:16`, `16:9`). The user can change all three, then approves:
+   `POST /api/brands/{brand}/chats/{chat}/proposals/{msg}/approve` with
+   `{brief, ratio, variants}`.
+2. **Plan** — the creative director plans each variant only (`flow.plan_job`,
+   saved as `job.plans`; nothing is painted). The planner is told the canvas ratio.
+3. **Plan review** — the full plan per variant, as the director wrote it:
+   concept, insight, focal point and style; the finished image; the design
+   language (mood, typography, shapes, imagery); each colour and what it does;
+   the composition; a to-scale layout map (live as the user edits); every text
+   piece with its font, weight, colour, alignment, position and reason; every
+   brand asset with its position, what it sits on and why (swap for another kit
+   asset or remove it); shapes; and the background-scene prompt. Editable: name,
+   finished image, design language, composition, text, assets, scene. Then **Generate**:
+   `POST …/proposals/{msg}/generate` with `{edits: [{variant, name?, image_plan?,
+   bg_prompt?, composition?, design_language?: {mood|typography|shapes|imagery},
+   texts: {piece: text}, assets: {piece: asset_id | ""}}]}`. The review step reads
+   the design language and composition too.
+   Edits are checked first (`backend/app/brief/plan_edit.py`): a wrong piece
+   index or an asset not in the kit is refused (400) and nothing starts.
+4. **Generate** — `run_job` paints exactly the approved plans; progress shows
+   in the run card as before.
+
+Each step runs once per card: a second approve or generate returns 409.
 
 ### Current image-model path
 

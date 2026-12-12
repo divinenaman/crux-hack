@@ -33,24 +33,23 @@ def test_messages_persist_and_the_first_user_line_titles_the_chat(ws):
     assert chat.list_chats("duo")[0]["messages"] == 2
 
 
-def test_the_agent_generates_through_the_tool_and_says_what_started(ws, monkeypatch):
+def test_the_agent_proposes_a_design_and_starts_nothing(ws, monkeypatch):
     c = chat.create_chat("duo")
     chat.post("duo", c["id"], "user", "Make a summer streak flyer")
-    started = {}
 
     def agent(system, user, tools, dispatch, **kw):
-        assert "Make a summer streak flyer" in user and {t["function"]["name"] for t in tools} >= {"generate", "edit"}
-        out = dispatch("generate", {"brief": "summer streak flyer", "ratio": "4:5", "variants": 2})
-        return f"Started. ({out})"
+        names = {t["function"]["name"] for t in tools}
+        assert "propose_design" in names and "generate" not in names
+        out = dispatch("propose_design", {"brief": "summer streak flyer", "ratio": "4:5", "variants": 3})
+        return f"Check and approve. ({out})"
 
     monkeypatch.setattr(llm, "chat_agent", agent)
-    monkeypatch.setattr(chat, "watch_job", lambda *a: None)
-    starters = {"generate": lambda b, brief, r, n: started.update(brief=brief, r=r, n=n) or "job_1", "edit": None}
-    chat.reply("duo", c["id"], starters)
-    last = chat.load_chat("duo", c["id"])
-    assert started == {"brief": "summer streak flyer", "r": "4:5", "n": 2}
-    assert last["context"]["job_id"] == "job_1"
-    assert last["messages"][-1]["role"] == "assistant" and "job_1" in last["messages"][-1]["text"]
+    boom = lambda *a, **k: (_ for _ in ()).throw(AssertionError("nothing may start before approval"))
+    chat.reply("duo", c["id"], {"create": boom, "plan": boom, "run": boom, "edit": boom})
+    msgs = chat.load_chat("duo", c["id"])["messages"]
+    card = next(m for m in msgs if m.get("kind") == "proposal")
+    assert (card["brief"], card["ratio"], card["variants"], card["status"]) == ("summer streak flyer", "4:5", 3, "pending")
+    assert msgs[-1]["role"] == "assistant"
 
 
 def test_asset_search_matches_words_not_the_whole_phrase(ws, monkeypatch):

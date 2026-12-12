@@ -272,3 +272,56 @@ input, textarea, select { font-family: inherit; }
 .run-plan .swatches { display: flex; gap: 4px; margin-top: 4px; }
 .run-plan .swatches span { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #0001; }
 .run-steps:has(figure:nth-child(4)) { grid-template-columns: repeat(4, 1fr); }
+
+/* design proposal → plan review (chat) */
+.proposal-meta { font-size: 12px; color: #6b7891; }
+.proposal-form, .plan-review { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.proposal-form label, .plan-card label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #4b5563; }
+.proposal-form textarea, .plan-card textarea, .plan-card input, .proposal-form select {
+  font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid #d5dcea; border-radius: 6px; background: #fff; }
+.proposal-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.proposal-row.end { justify-content: flex-end; }
+.proposal-go { padding: 8px 16px; border: 0; border-radius: 8px; background: #1f6feb; color: #fff; font-weight: 600; cursor: pointer; }
+.proposal-go:disabled { opacity: .5; cursor: default; }
+.proposal-wait { font-size: 13px; color: #6b7891; padding: 8px 0; }
+.plan-brief { font-size: 13px; color: #374151; margin: 0; }
+.plan-grid { display: flex; flex-direction: column; gap: 14px; }
+.plan-card { border: 1px solid #e3e8f2; border-radius: 10px; padding: 12px; min-width: 0; }
+.plan-card:disabled { opacity: .8; }
+.plan-card legend { font-weight: 700; font-size: 12px; padding: 0 4px; }
+.plan-cols { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 16px; align-items: start; }
+@media (max-width: 760px) { .plan-cols { grid-template-columns: 1fr; } }
+.plan-left { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.plan-right { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.plan-map { position: relative; width: 100%; container-type: inline-size; overflow: hidden; border-radius: 8px;
+  background: repeating-conic-gradient(#eef1f6 0 25%, #f7f8fb 0 50%) 0 0 / 16px 16px; border: 1px solid #e3e8f2; }
+.map-piece { position: absolute; box-sizing: border-box; outline: 1px dashed transparent; transition: outline-color .1s; }
+.map-piece.on { outline-color: #1f6feb; z-index: 5; }
+.map-piece.image img { width: 100%; height: 100%; object-fit: contain; }
+.map-piece.text { line-height: 1.1; overflow: hidden; font-family: Nunito, system-ui, sans-serif;
+  white-space: pre-line; overflow-wrap: break-word; text-shadow: 0 0 2px rgba(255,255,255,.5); }
+.plan-map-note { font-size: 11px; color: #6b7891; }
+.plan-colour { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #374151; margin: 3px 0; }
+.plan-colour code { font-size: 11px; color: #6b7891; }
+.plan-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid #0002; flex: none; vertical-align: -2px; margin-right: 4px; }
+.plan-name { font-weight: 700; font-size: 15px !important; }
+.plan-idea { margin: 0; font-size: 14px; color: #111827; line-height: 1.45; }
+.plan-facts { display: grid; grid-template-columns: 90px 1fr; gap: 4px 10px; margin: 0; font-size: 12px; line-height: 1.45; }
+.plan-facts dt { color: #6b7891; }
+.plan-facts dd { margin: 0; color: #374151; }
+.plan-block { display: flex; flex-direction: column; gap: 6px; }
+.plan-section { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #6b7891; }
+.plan-field { display: grid !important; grid-template-columns: 90px 1fr; gap: 8px !important; align-items: start; }
+.plan-piece { padding: 6px; border-radius: 6px; border: 1px solid transparent; }
+.plan-piece.on { border-color: #1f6feb55; background: #f3f7ff; }
+.plan-text { flex-direction: row !important; align-items: center; gap: 8px !important; }
+.plan-text span { width: 70px; flex: none; }
+.plan-text input, .plan-text textarea { flex: 1; min-width: 0; resize: vertical; }
+.plan-meta { font-size: 11px; color: #6b7891; margin-top: 3px; }
+.plan-why { font-size: 12px; color: #374151; margin-top: 2px; font-style: italic; }
+.plan-asset { display: flex; gap: 10px; align-items: flex-start; }
+.plan-asset img, .plan-asset-gone { width: 72px; height: 56px; object-fit: contain; border-radius: 6px; background: #f5f7fb; border: 1px solid #e3e8f2; flex: none; }
+.plan-asset-gone { display: flex; align-items: center; justify-content: center; font-size: 11px; color: #9aa5b8; }
+.plan-asset-info { flex: 1; min-width: 0; }
+.plan-asset select { font-size: 12px; max-width: 100%; }
+.plan-none { font-size: 12px; color: #6b7891; }
