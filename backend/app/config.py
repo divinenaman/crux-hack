@@ -72,7 +72,9 @@ IMAGE_RES = os.getenv("IMAGE_RES", "1k").lower()
 # included, over transparency) or "fieldmap" (only the colour-control fields on
 # an opaque canvas). Single-reference models such as FLUX.2 klein copy any text
 # they are shown, so they get the fieldmap.
-FILL_REFERENCE = os.getenv("FILL_REFERENCE", "fieldmap" if IMAGE_BACKEND == "cloudflare" else "wireframe")
+# what the painter sees: FLUX-family models copy what they see (letters, boxes), so
+# they get a soft guide; models that respect a layout (gpt-image, Gemini) get it directly
+FILL_REFERENCE = os.getenv("FILL_REFERENCE", "fieldmap" if IMAGE_BACKEND in ("cloudflare", "fal") else "wireframe")
 _RES_SCALE = {"1k": 1.0, "2k": 1.5, "4k": 2.0}.get(IMAGE_RES, 1.0)
 
 def _res_scale() -> float:

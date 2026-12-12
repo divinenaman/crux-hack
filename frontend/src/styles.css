@@ -263,3 +263,10 @@ input, textarea, select { font-family: inherit; }
 .traj.bg { background: #f3ecff; color: #5b3a9c; }
 
 .run-clock { margin-left: 8px; font-size: 11px; color: #6b7280; font-variant-numeric: tabular-nums; }
+
+.run-plan { font-size: 12px; color: #374151; margin: 4px 0 6px; }
+.run-plan summary { cursor: pointer; color: #6b7280; font-size: 11px; }
+.run-plan p { margin: 4px 0; line-height: 1.45; }
+.run-plan .swatches { display: flex; gap: 4px; margin-top: 4px; }
+.run-plan .swatches span { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #0001; }
+.run-steps:has(figure:nth-child(4)) { grid-template-columns: repeat(4, 1fr); }

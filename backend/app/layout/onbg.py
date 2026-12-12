@@ -254,7 +254,10 @@ def vision_place(bg_path: str, brief: Brief, catalog: list | None = None) -> lis
         return None
     cat = {a.id: a for a in (catalog or [])}
     desc = [_describe(uid, u, cat) for uid, u in units.items()]
-    parts = [{"type": "text", "text": f"Canvas ratio {brief.ratio}. Units:\n{json.dumps(desc)}"},
+    plan = f"The creative plan for this image (follow its intent): {brief.image_plan}\n" if brief.image_plan else ""
+    if brief.focal:
+        plan += f"Focal point: {brief.focal}\n"
+    parts = [{"type": "text", "text": f"{plan}Canvas ratio {brief.ratio}. Units:\n{json.dumps(desc)}"},
              llm.img_part(_gridded(bg_path))]
     raw = llm.chat_vision(VISION_SYSTEM, parts, json_mode=True, attempts=2)
     blob = raw[raw.find("{"): raw.rfind("}") + 1]

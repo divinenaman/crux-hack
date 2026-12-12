@@ -77,6 +77,10 @@ def _cohort_to_brief(job: Job, c: Cohort) -> Brief:
         trend=c.trend,
         copy_zone=c.copy_zone,
         trajectory=c.trajectory,
+        image_plan=c.image_plan,
+        bg_prompt=c.bg_prompt,
+        palette=c.palette,
+        focal=c.focal,
     )
     if not brief.placements and brief.zones:
         pl, fl = placements_from_zones(brief.zones, brief.copy)
@@ -177,6 +181,14 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
     def run_variant(i: int, cohort: Cohort) -> Variant:
         vid = f"{job.id}_v{i+1}"
         _stage(vid, "choosing brand assets")
+        try:  # the plan, for the chat card (shown before anything is drawn)
+            import json as _json
+
+            (jdir / f"{vid}_plan.json").write_text(_json.dumps({
+                "image_plan": cohort.image_plan, "insight": cohort.insight, "trend": cohort.trend,
+                "palette": cohort.palette, "headline": cohort.copy.headline}))
+        except OSError as e:
+            _log(job, f"{vid}: plan note skipped ({e})")
         variant = Variant(id=vid, prompt=f"{cohort.angle} | {cohort.name}", trajectory=cohort.trajectory)
         brief = _cohort_to_brief(job, cohort)
         variant.brief = brief

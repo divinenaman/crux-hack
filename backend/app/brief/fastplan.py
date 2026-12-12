@@ -167,6 +167,7 @@ def _pad_slots(slots: list[SlotFill], brand_id: str, in_cohort: set[str], used: 
 DESIGN_SYSTEM = """You are a creative director designing on a BLANK canvas. Your design is a LAYOUT of placed pieces — text, brand elements, shapes — and a brief for the background an image model will paint in the empty space AROUND them.
 Output ONLY JSON:
 {"insight": str, "hook": str, "trend": str, "focal": str, "copy_zone": "top"|"bottom"|"left"|"right"|"top left"|"top right"|"bottom left"|"bottom right",
+ "image_plan": str, "bg_prompt": str, "palette": ["#hex"],
  "name": str, "angle": str, "story": str, "idea": str, "color_story": str,
  "archetype": str,
  "boldness": "bold"|"balanced"|"simple",
@@ -182,6 +183,10 @@ STRATEGY FIRST — think like a top creative director before placing anything:
 - trend = the current visual trend you commit to, chosen to fit the brand's art style and audience (e.g. claymation 3D, risograph print, Y2K chrome, editorial photo collage, paper cut-out, bold flat vector with grain, retro 70s poster, Swiss grid minimalism, isometric 3D, neo-brutalism, cinematic soft light). Name it precisely.
 - focal = the single thing the eye lands on first.
 - copy_zone = where the scene leaves open, calm space for the copy block; the bg_story must keep that area open and the copy placements sit there.
+- Be truly creative: a story told through one image, never a generic ordered arrangement. Use a brand asset only when it carries the idea — using few or none is fine.
+- image_plan = the director's treatment of the finished image, 5-8 sentences, as the viewer will see it: the story it tells, the composition from foreground to background, where the eye travels (focal point, then headline, then CTA), palette and light, and for EACH brand asset you use: where it lives in the scene, why, and how much of the canvas it takes. It is shown to the user and guides every later step (layout, painting, placement).
+- bg_prompt = the complete, standalone prompt for the image model that paints the background (it may be painted before the layout exists): subject and scene, art style and trend, palette by colour name, light and mood, and composition — where the open calm area for the copy is and its tone (light behind dark text, dark behind light text), and for each placed asset the SETTING at its position with the empty space it needs (e.g. "an empty sunlit spot at the right end of the desk, about a fifth of the canvas wide"). Never name or describe the assets, the logo, or any text; no lettering anywhere in the scene.
+- palette = 3-5 hex colours from the brand palette this design uses, dominant first.
 
 RULES:
 1. placements = EVERY piece of the final canvas, positioned exactly. Rects are fractions [x,y,w,h] of the canvas. No text-text overlaps; text stays fully inside the canvas (one non-text piece may bleed past an edge — see rule 7).
@@ -397,6 +402,10 @@ def plan_cohorts_llm(
                 insight=str(c.get("insight") or ""),
                 trend=str(c.get("trend") or ""),
                 copy_zone=str(c.get("copy_zone") or ""),
+                image_plan=str(c.get("image_plan") or ""),
+                bg_prompt=str(c.get("bg_prompt") or ""),
+                focal=str(c.get("focal") or ""),
+                palette=[h for h in (c.get("palette") or []) if isinstance(h, str) and h.startswith("#")][:5],
                 trajectory=(trajectories or ["layout"])[i % len(trajectories or ["layout"])],
             )
         )

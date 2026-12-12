@@ -161,6 +161,11 @@ def scrub_story(story: str, words: set[str]) -> str:
 
 
 def _scene_lines(brief: Brief, grammar=None, brand_id: str = "") -> list[str]:
+    if brief.bg_prompt:  # the planner wrote the painting's prompt itself
+        lines = [scrub_story(brief.bg_prompt, asset_words(brief, brand_id))]
+        if brief.palette:
+            lines.append(f"Main colours: {', '.join(brief.palette)}.")
+        return lines
     lines = []
     style = getattr(grammar, "art_style", "") if grammar else ""
     if style:
@@ -249,8 +254,8 @@ def fieldmap_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
     return "\n".join(lines)
 
 
-def bg_prompt(brief: Brief, grammar=None) -> str:
-    lines = _scene_lines(brief, grammar) + [
+def bg_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
+    lines = _scene_lines(brief, grammar, brand_id) + [
         "BACKGROUND ONLY. Use the attached transparent layout image as a spatial and visual guide. "
         "Create one coherent, polished campaign scene that complements the visible brand imagery. "
         "The application will composite the exact foreground over your result.",
@@ -312,8 +317,9 @@ def fill_background(
 
     workdir = Path(workdir) if workdir else Path(out_path).parent
     workdir.mkdir(parents=True, exist_ok=True)
-    wire = workdir / f"{Path(out_path).stem}_wire.png"
-    if config.FILL_REFERENCE == "fieldmap":
+    guide = config.FILL_REFERENCE == "fieldmap"  # models that copy what they see get a guide, not the layout
+    wire = workdir / f"{Path(out_path).stem}_{'guide' if guide else 'wire'}.png"
+    if guide:
         field_map(brief, wire, brand_id)
     else:
         render_layout(brief, wire, brand_id=brand_id, mode="proof")
@@ -324,7 +330,7 @@ def fill_background(
         grammar = store.load_grammar(brand_id) if brand_id else None
     except Exception:
         pass
-    prompt = fieldmap_prompt(brief, grammar, brand_id) if config.FILL_REFERENCE == "fieldmap" else bg_prompt(brief, grammar)
+    prompt = fieldmap_prompt(brief, grammar, brand_id) if config.FILL_REFERENCE == "fieldmap" else bg_prompt(brief, grammar, brand_id)
     if on_prepared:
         on_prepared(prompt, str(wire))
     raw = llm.edit_image(prompt, wire, size=_size_str(getattr(brief, "ratio", "1:1")), strength=0.8)

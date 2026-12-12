@@ -110,6 +110,7 @@ def _img(path: str, caption: str) -> dict | None:
 SLOTS = [
     ("assets", "brand assets", "{vid}_contact.png"),
     ("layout", "layout", "{vid}_layout.png"),
+    ("guide", "painter's guide", "{vid}_bg_guide.png"),  # only for models that get a guide, not the layout
     ("background", "background", "{vid}_bg.png"),  # the separate painted layer behind the pieces
 ]
 STATUS = {0: "planning", 1: "laying out", 2: "painting the background", 3: "composing"}
@@ -121,6 +122,18 @@ def variant_progress(folder: Path, full_id: str, variant=None) -> dict:
     the variant is done — the composite is re-rendered until then) and a status."""
     images = [{"slot": slot, "path": str(folder / name.format(vid=full_id)), "caption": cap}
               for slot, cap, name in SLOTS if (folder / name.format(vid=full_id)).exists()]
+    plan_file = folder / f"{full_id}_plan.json"
+    if plan_file.exists():
+        try:
+            plan = json.loads(plan_file.read_text())
+        except ValueError:
+            plan = None
+        if plan and plan.get("image_plan"):
+            return {**variant_progress_core(images, variant, folder, full_id), "plan": plan}
+    return variant_progress_core(images, variant, folder, full_id)
+
+
+def variant_progress_core(images: list, variant, folder: Path, full_id: str) -> dict:
     if variant is not None and variant.status == "failed":
         return {"images": images, "final": "", "status": "failed"}
     if variant is not None and variant.status == "done" and variant.image:

@@ -170,6 +170,10 @@ class Brief(BaseModel):
     trend: str = ""  # the current visual trend it commits to
     copy_zone: str = ""  # where the painting leaves open space for the copy
     trajectory: str = "layout"  # "layout" (layout, then paint around) | "bg" (paint, then layout on top)
+    image_plan: str = ""  # the director's treatment of the finished image (shown to the user; context for every step)
+    bg_prompt: str = ""  # the planner's own prompt for the background painting
+    palette: list[str] = []  # the colours this design uses, dominant first
+    focal: str = ""  # the single thing the eye lands on first
     violations: list[str] = []
 
 
@@ -193,6 +197,10 @@ class Cohort(BaseModel):
     trend: str = ""  # the current visual trend it commits to
     copy_zone: str = ""  # where the painting leaves open space for the copy
     trajectory: str = "layout"  # "layout" (layout, then paint around) | "bg" (paint, then layout on top)
+    image_plan: str = ""  # the director's treatment of the finished image (shown to the user; context for every step)
+    bg_prompt: str = ""  # the planner's own prompt for the background painting
+    palette: list[str] = []  # the colours this design uses, dominant first
+    focal: str = ""  # the single thing the eye lands on first
 
 
 class CriticItem(BaseModel):

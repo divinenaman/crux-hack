@@ -172,9 +172,29 @@ const STEP_SLOTS = [
 
 // the steps in the order this variant was made: background-first paints the
 // scene before the layout is set on it; layout-first does the reverse
-function stepsFor(trajectory) {
+function stepsFor(trajectory, images = []) {
   const [assets, layout, background] = STEP_SLOTS;
-  return trajectory === "bg" ? [assets, background, layout] : [assets, layout, background];
+  if (trajectory === "bg") return [assets, background, layout];
+  // the guide shows only when the image model got one instead of the layout
+  return images.some((x) => x.slot === "guide") ? [assets, layout, GUIDE_SLOT, background] : [assets, layout, background];
+}
+
+const GUIDE_SLOT = ["guide", "painter's guide", "what the image model saw: soft hazes where copy goes, shadows where art rests"];
+
+/** The creative plan behind one variant: the story, the strategy, the colours. */
+function PlanNote({ plan }) {
+  if (!plan?.image_plan) return null;
+  return (
+    <details className="run-plan">
+      <summary>plan</summary>
+      {plan.insight && <p><b>insight</b> {plan.insight}</p>}
+      {plan.trend && <p><b>style</b> {plan.trend}</p>}
+      <p>{plan.image_plan}</p>
+      {!!plan.palette?.length && (
+        <div className="swatches">{plan.palette.map((c) => <span key={c} title={c} style={{ background: c }} />)}</div>
+      )}
+    </details>
+  );
 }
 
 /** One cell per run: every variant of a job side by side — the final image
@@ -232,8 +252,9 @@ function RunCard({ run, context, onFocus }) {
               <b>{v.variant}</b> {v.text}
               {v.trajectory && <span className={`traj ${v.trajectory}`}>{v.trajectory === "bg" ? "background-first" : "layout-first"}</span>}
             </div>
+            <PlanNote plan={v.plan} />
             <div className="run-steps">
-              {stepsFor(v.trajectory).map(([slot, label, help]) => {
+              {stepsFor(v.trajectory, v.images).map(([slot, label, help]) => {
                 let im = (v.images || []).find((x) => x.slot === slot || x.caption === label);
                 if (!im && slot === "background" && v.final) {
                   // cards from before this slot existed: the layer sits next to the final

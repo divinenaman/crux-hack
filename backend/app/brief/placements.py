@@ -253,6 +253,9 @@ def sanitize_placements(raw: list, copy: CopyBlock, catalog: list[Asset]) -> tup
                     })
                 continue  # drop from shape layer stack regardless
         out.append(Placement(kind=kind, role=role, rect=rect, content=content, asset_id=asset_id, style=style))
+    # one logo per design: a second colourway of the same mark is a duplicate
+    logos = [p for p in out if p.kind == "image" and "logo" in p.role]
+    out = [p for p in out if p.kind != "image" or "logo" not in p.role or p is logos[0]]
     return out, promoted_bg
 
 
