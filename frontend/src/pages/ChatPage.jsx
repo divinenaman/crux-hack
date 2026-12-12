@@ -170,6 +170,13 @@ const STEP_SLOTS = [
   ["background", "background", "The painted background on its own: a separate layer, every piece sits on top of it."],
 ];
 
+// the steps in the order this variant was made: background-first paints the
+// scene before the layout is set on it; layout-first does the reverse
+function stepsFor(trajectory) {
+  const [assets, layout, background] = STEP_SLOTS;
+  return trajectory === "bg" ? [assets, background, layout] : [assets, layout, background];
+}
+
 /** One cell per run: every variant of a job side by side — the final image
  *  large (winner tagged in its corner), the steps that made it small beneath,
  *  and Edit opening that variant's layers inside the same cell. */
@@ -207,7 +214,7 @@ function RunCard({ run, context, onFocus }) {
               {v.trajectory && <span className={`traj ${v.trajectory}`}>{v.trajectory === "bg" ? "background-first" : "layout-first"}</span>}
             </div>
             <div className="run-steps">
-              {STEP_SLOTS.map(([slot, label, help]) => {
+              {stepsFor(v.trajectory).map(([slot, label, help]) => {
                 let im = (v.images || []).find((x) => x.slot === slot || x.caption === label);
                 if (!im && slot === "background" && v.final) {
                   // cards from before this slot existed: the layer sits next to the final

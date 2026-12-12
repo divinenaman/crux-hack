@@ -1,0 +1,83 @@
+"""Every asset has a stage in the scene: the painter builds a natural place for
+it (never the asset itself), so overlays blend instead of floating."""
+from io import BytesIO
+
+from PIL import Image
+
+from app import config, llm, store
+from app.brief import fastplan
+from app.compose import bgfirst, fill
+from app.layout import onbg
+from app.models import Asset, Brief, CopyBlock, Placement
+
+
+def flame_asset(tmp_path):
+    p = tmp_path / "flame.png"
+    Image.new("RGBA", (64, 64), (255, 120, 0, 255)).save(p)
+    return Asset(id="flame", name="streak flame", kind="charm", png=str(p), colors=["#FF7A00"])
+
+
+def staged_brief():
+    return Brief(job_id="j", use_case="x", ratio="1:1", copy=CopyBlock(headline="h"), copy_zone="right",
+                 bg_story="a cosy study", placements=[
+                     Placement(kind="image", role="hero", rect=[0.1, 0.2, 0.25, 0.25], asset_id="flame",
+                               style={"stage": "resting on a sunlit windowsill"}),
+                     Placement(kind="text", role="headline", rect=[0.55, 0.2, 0.38, 0.12], content="Hi",
+                               style={"color": "#111111"})])
+
+
+def test_the_planner_must_stage_every_asset():
+    assert "style.stage" in fastplan.DESIGN_SYSTEM and "never floats" in fastplan.DESIGN_SYSTEM
+
+
+def test_the_painter_builds_the_stage_and_never_paints_the_asset(monkeypatch, tmp_path):
+    a = flame_asset(tmp_path)
+    monkeypatch.setattr(store, "get_asset", lambda b, aid: a)
+    p = fill.fieldmap_prompt(staged_brief(), None, brand_id="duo")
+    assert "resting on a sunlit windowsill" in p
+    assert "never paint the streak flame" in p.lower()
+
+
+def test_the_guide_marks_where_art_rests_with_a_shadow_not_its_colours(monkeypatch, tmp_path):
+    a = flame_asset(tmp_path)
+    monkeypatch.setattr(store, "load_catalog", lambda b: [a])
+    seen = {}
+
+    def edit_image(prompt, src, size="1024x1024", **kw):
+        seen["ref"] = Image.open(src).convert("RGB")
+        out = BytesIO()
+        Image.new("RGB", (8, 8)).save(out, format="PNG")
+        return out.getvalue()
+
+    monkeypatch.setattr(llm, "edit_image", edit_image)
+    monkeypatch.setattr(config, "FILL_REFERENCE", "fieldmap")
+    fill.fill_background(staged_brief(), tmp_path / "bg.png", brand_id="duo", workdir=tmp_path)
+    ref = seen["ref"]
+    W, H = ref.size
+    r, g, b = ref.getpixel((int(0.225 * W), int(0.3 * H)))  # the middle of the flame's spot
+    assert abs(r - b) < 25  # no orange: nothing there to copy
+    below = ref.getpixel((int(0.225 * W), int(0.45 * H)))  # just under the flame: its contact shadow
+    assert sum(below) < 3 * 0xD9 - 30
+
+
+def test_background_first_paints_the_stage_where_the_art_was_planned_and_keeps_it_there(tmp_path):
+    b = staged_brief()
+    p = bgfirst.scene_prompt(b)
+    assert "resting on a sunlit windowsill" in p and "top left" in p
+    import numpy as np
+
+    Image.fromarray(np.full((256, 256, 3), 200, dtype=np.uint8)).save(tmp_path / "bg.png")
+    out = onbg.place(str(tmp_path / "bg.png"), b)
+    assert next(x for x in out if x.role == "hero").rect == [0.1, 0.2, 0.25, 0.25]  # staged art stays put
+
+
+def test_the_copy_never_lands_on_a_staged_icon(tmp_path):
+    import numpy as np
+
+    Image.fromarray(np.full((256, 256, 3), 200, dtype=np.uint8)).save(tmp_path / "flat.png")
+    b = staged_brief()
+    b.copy_zone = "left"  # the zone points at the icon's spot
+    out = onbg.place(str(tmp_path / "flat.png"), b)
+    hero = next(x for x in out if x.role == "hero").rect
+    head = next(x for x in out if x.role == "headline").rect
+    assert not onbg._overlap(hero, head)

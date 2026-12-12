@@ -128,12 +128,16 @@ def place(bg_path: str, brief: Brief) -> list[Placement]:
     taken: list[list[float]] = []
     if copy:
         x, y, w, h = _bounds(copy)
-        nx, ny, _, _ = _best_spot(busy, w, h, zone=brief.copy_zone)
+        staged = [p.rect for p in ps if p.kind == "image" and str((p.style or {}).get("stage") or "").strip()]
+        nx, ny, _, _ = _best_spot(busy, w, h, zone=brief.copy_zone, avoid=staged)
         for p in copy:
             p.rect = [p.rect[0] + nx - x, p.rect[1] + ny - y, p.rect[2], p.rect[3]]
         taken.append([nx, ny, w, h])
     for p in ps:
         if p.kind == "image" and "logo" not in p.role:
+            if str((p.style or {}).get("stage") or "").strip():
+                taken.append(p.rect)  # the scene was painted with its stage here: keep it
+                continue
             holder = next((s for s in ps if s.kind == "shape" and s not in copy and _holds(s, p)), None)
             unit = [holder, p] if holder is not None else [p]
             x, y, w, h = _bounds(unit)

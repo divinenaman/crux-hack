@@ -70,7 +70,7 @@ def test_the_painters_guide_carries_the_art_only(tmp_path, monkeypatch):
     ref = seen["ref"]
     W, H = ref.size
     r, g_, b_ = ref.getpixel((int(0.7 * W), int(0.15 * H)))
-    assert r > 200 and b_ < 120  # the art's colour is there (as a soft glow, not a copyable shape)
+    assert abs(r - b_) < 25  # the art is marked by a shadow under it, never its colours or shape
     assert ref.getpixel((int(0.3 * W), int(0.83 * H))) == (0xD9, 0xD9, 0xD9)  # the button is described, not drawn
     assert "Keep the bottom left plain" in seen["prompt"] and "card" not in seen["prompt"].split("Scene")[0]
     assert ref.getpixel((int(0.1 * W), int(0.1 * H))) == (0xD9, 0xD9, 0xD9)  # no colour-zone block

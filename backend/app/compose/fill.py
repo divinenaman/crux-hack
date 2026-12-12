@@ -71,16 +71,20 @@ def field_map(brief: Brief, out_path: Path | str, brand_id: str = "") -> str:
             a = catalog.get(p.asset_id)
             if a and a.png and a.kind != "logo":
                 _paste_asset(layer, p, a.png, W, H)
-    # the art as a soft glow of its own colours: where it sits and what colour it
-    # is, but no crisp shape to copy (shown crisp, the model painted a second
-    # smaller flame peeking out behind the real one; a glow behind art is fine)
-    from PIL import ImageFilter
+    # where each art piece rests: a soft contact shadow under it — nothing of the
+    # art's own shape or colours (shown crisp it was copied as a second flame,
+    # shown as a colour glow it was painted as flames); its stage is in the prompt
+    from PIL import ImageDraw as _Draw, ImageFilter
 
-    blur = max(6, round(min(W, H) * 0.035))
-    glow = layer.filter(ImageFilter.GaussianBlur(blur))
-    alpha = glow.getchannel("A").point(lambda v: min(255, int(v * 1.6)))
-    glow.putalpha(alpha)
-    im = Image.alpha_composite(Image.new("RGBA", (W, H), FIELDMAP_BASE), glow).convert("RGB")
+    shadow = Image.new("L", (W, H), 0)
+    d = _Draw.Draw(shadow)
+    for p in brief.placements or []:
+        if p.kind == "image" and "logo" not in p.role:
+            x, y, w, h = p.rect
+            cx, base = (x + w / 2) * W, (y + h) * H
+            d.ellipse([cx - w * W * 0.42, base - h * H * 0.07, cx + w * W * 0.42, base + h * H * 0.07], fill=110)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(max(4, round(min(W, H) * 0.012))))
+    im = Image.composite(Image.new("RGB", (W, H), (120, 120, 120)), Image.new("RGB", (W, H), FIELDMAP_BASE), shadow)
     im.save(out_path)
     return str(out_path)
 
@@ -118,10 +122,14 @@ def _foreground_lines(brief: Brief, brand_id: str = "") -> list[str]:
         cols = ", ".join((a.colors or [])[:3]) if a else ""
         contrast = (f" It is mostly {cols}: the area right around it must contrast with those colours "
                     "(never the same hue behind it), so it never merges into the scene.") if cols else ""
+        stage = str((p.style or {}).get("stage") or "").strip()
+        setting = (f"it is {stage}: paint that setting there so it holds the {name} naturally — the surface or "
+                   "support, its light and a soft contact shadow" if stage
+                   else f"paint a natural place for it there (a surface it rests on, or light it glows in)")
         lines.append(
-            f"A {name} illustration is placed on top at the {_where(p.rect)} (about {size}% of the canvas): "
-            "keep that area simple and low-detail so it stands out, and make the scene's light, colour and mood "
-            f"relate to it (it belongs in this world) without painting another one.{contrast}"
+            f"At the {_where(p.rect)} (about {size}% of the canvas) a {name} illustration is placed on top later: "
+            f"{setting}. Never paint the {name} itself or anything shaped like it; keep its spot simple so the real "
+            f"one fits, and let the scene's light and mood relate to it.{contrast}"
         )
     for p in brief.placements or []:
         if p.kind == "shape" and str((p.style or {}).get("fill") or "none").lower() not in ("none", "transparent", ""):
@@ -145,10 +153,9 @@ def fieldmap_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
     """Prompt for the fieldmap reference: short, concrete, no coordinates."""
     lines = _scene_lines(brief, grammar) + _foreground_lines(brief, brand_id)
     lines.append(
-        "Input image 0 marks where the real artwork sits on top of your painting: each soft coloured glow is "
-        "one piece of art in that colour. Do not paint the art itself and do not paint any object in those "
-        "glows; paint the scene around and behind them so they belong there (light, colour and mood in tune), "
-        "and keep the area right around each one simple. Paint the scene over all the grey and do not keep any grey."
+        "Input image 0 is the canvas plan: each soft shadow marks where a real piece of artwork will rest on top "
+        "of your painting (its setting is described above). Build those settings so every piece looks like it "
+        "belongs in the scene, and keep the spots themselves simple. Paint the scene over all the grey and do not keep any grey."
     )
     if grammar and getattr(grammar, "palette", None):
         hexes = ", ".join(f"{p.get('name', '')} {p.get('hex', '')}".strip() for p in grammar.palette[:6])
