@@ -120,17 +120,9 @@ def _foreground_lines(brief: Brief, brand_id: str = "") -> list[str]:
         name = (a.name if a else p.role).replace("_", " ")
         size = round(p.rect[2] * p.rect[3] * 100)
         cols = ", ".join((a.colors or [])[:3]) if a else ""
-        contrast = (f" It is mostly {cols}: the area right around it must contrast with those colours "
-                    "(never the same hue behind it), so it never merges into the scene.") if cols else ""
-        stage = str((p.style or {}).get("stage") or "").strip()
-        setting = (f"it is {stage}: paint that setting there so it holds the {name} naturally — the surface or "
-                   "support, its light and a soft contact shadow" if stage
-                   else f"paint a natural place for it there (a surface it rests on, or light it glows in)")
-        lines.append(
-            f"At the {_where(p.rect)} (about {size}% of the canvas) a {name} illustration is placed on top later: "
-            f"{setting}. Never paint the {name} itself or anything shaped like it; keep its spot simple so the real "
-            f"one fits, and let the scene's light and mood relate to it.{contrast}"
-        )
+        contrast = (f" Keep the colours right around that spot in strong contrast with {cols} (never the same hue).") if cols else ""
+        lines.append(f"At the {_where(p.rect)} (about {size}% of the canvas): {stage_setting(p, name)}; the scene's "
+                     f"light and mood lead toward it.{contrast}")
     for p in brief.placements or []:
         if p.kind == "shape" and str((p.style or {}).get("fill") or "none").lower() not in ("none", "transparent", ""):
             # never name the card or button: told 'a white card sits here', the model paints one
@@ -147,6 +139,25 @@ def _foreground_lines(brief: Brief, brand_id: str = "") -> list[str]:
                 "calm": "copy sits there: keep those areas calm, even and uncluttered"}[need]
         lines.append(f"At the {', '.join(sorted(where))}: {what}.")
     return lines
+
+
+_GLOW_WORDS = ("glowing", "glows", "glow", "radiating", "burning", "blazing", "flaming")
+
+
+def stage_setting(p, asset_name: str = "") -> str:
+    """The stage as an empty setting for an object added later. The asset is
+    never named or described: diffusion models paint what a prompt names, even
+    under 'never paint' (a named flame was painted as a second flame)."""
+    import re
+
+    stage = str((p.style or {}).get("stage") or "").strip()
+    banned = {w for w in re.findall(r"[a-z]+", asset_name.lower()) if len(w) > 2} | set(_GLOW_WORDS)
+    for w in sorted(banned, key=len, reverse=True):
+        stage = re.sub(rf"\b{w}\b", "", stage, flags=re.I)
+    stage = re.sub(r"\s{2,}", " ", stage).strip(" ,.-—")
+    where = f"{stage} — " if stage else ""
+    return (f"{where}an empty, uncluttered spot with a plain surface and soft even light, where a separate object is "
+            "added later; leave the spot itself bare")
 
 
 def fieldmap_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:

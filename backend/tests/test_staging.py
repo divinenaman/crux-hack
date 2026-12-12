@@ -35,7 +35,21 @@ def test_the_painter_builds_the_stage_and_never_paints_the_asset(monkeypatch, tm
     monkeypatch.setattr(store, "get_asset", lambda b, aid: a)
     p = fill.fieldmap_prompt(staged_brief(), None, brand_id="duo")
     assert "resting on a sunlit windowsill" in p
-    assert "never paint the streak flame" in p.lower()
+    assert "flame" not in p.lower() and "streak" not in p.lower()  # what a prompt names gets painted
+
+
+def test_glow_words_and_the_assets_name_are_scrubbed_from_a_stage():
+    p = Placement(kind="image", role="hero", rect=[0, 0, 0.2, 0.2], asset_id="flame",
+                  style={"stage": "a streak flame glowing boldly on the coffee table"})
+    s = fill.stage_setting(p, "streak flame")
+    assert "flame" not in s and "glowing" not in s and "coffee table" in s
+
+
+def test_the_logo_never_gets_a_stage_in_the_scene():
+    b = staged_brief()
+    b.placements.append(Placement(kind="image", role="logo", rect=[0.06, 0.88, 0.25, 0.06], asset_id="logo",
+                                  style={"stage": "resting on the calm field"}))
+    assert "calm field" not in bgfirst.scene_prompt(b)
 
 
 def test_the_guide_marks_where_art_rests_with_a_shadow_not_its_colours(monkeypatch, tmp_path):

@@ -82,8 +82,8 @@ def test_the_painter_is_told_what_sits_on_top_and_where(monkeypatch):
     b = brief()
     b.placements.append(Placement(kind="image", role="hero", rect=[0.55, 0.1, 0.4, 0.4], asset_id="flame"))
     p = fill.fieldmap_prompt(b, None, brand_id="duo")
-    assert "streak flame" in p and "top right" in p
-    assert "relate" in p  # the scene supports the placed art instead of ignoring it
+    assert "streak flame" not in p and "top right" in p  # the spot is described, the art never named
+    assert "empty, uncluttered spot" in p  # the scene leaves a setting for the placed art
     assert "copy" in p and "top" in p  # the headline zone is described too
 
 

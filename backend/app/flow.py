@@ -202,7 +202,7 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
                 from .compose.fill import _size_str
                 from .layout import onbg
 
-                prompt = scene_prompt(brief, grammar)
+                prompt = scene_prompt(brief, grammar, brand_id=brand_id)
                 bg.write_bytes(llm.generate_image(prompt, size=_size_str(brief.ratio)))
                 brief.placements = onbg.place(str(bg), brief)
                 variant.fill_prompt, variant.ref_image = prompt, ""
