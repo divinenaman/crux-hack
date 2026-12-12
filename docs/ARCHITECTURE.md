@@ -273,22 +273,21 @@ critique) but is not on the default hot path; the readability chain above is.
 
 ```
 backend/app/
-  flow.py               orchestration: plan → wireframe → fill → composite → judge → manifest
+  flow.py               orchestration: plan → typeset → paint → logo colourway → review → composite → manifest
   llm.py                chat_text / chat_vision / chat_agent / edit_image (ref) / inpaint (mask)
-  edits.py              edit agent + 9 ops · judge_wireframe · judge_readability · repaint
+  edits.py              edit agent + 9 ops · judge_wireframe_layers · judge_readability (edit flow) · repaint
   main.py               FastAPI routes (jobs/run, edits, manifest?draft=, refs)
   store.py              brand CRUD, catalog query, job persistence (jobs/{id}.json)
   models.py             Brief · Placement · BgField · Manifest Layer · Job/Variant/EditDraft
-  brief/cohorts.py      deep-thinking planner (DEEP_PLAN=1) — zones bridged to placements
-  brief/fastplan.py     COMPOSITIONS archetypes + DESIGN_SYSTEM doctrine · llm + skeleton fallback
-  brief/placements.py   skeletons/zones · coordinate() contrast math · sanitize · field_for
-  brief/copywriter.py   copy block variants (verbatim vs generated semantics upstream)
+  brief/fastplan.py     creative-director planner: one LLM call per variant, request verbatim, no fallback
+  brief/placements.py   sanitize planner JSON · colour helpers · field_for
   brief/contact.py      contact sheet of element refs per brief
-  brief/shortlist.py    validate_affinity (logo/boldness/element warnings)
   layout/canvas.py      wireframe proof / composite — one drawing core
                         (rotation = clockwise° around piece centre · _paint_color "none"=no paint)
-  layout/judge.py       det+vision layout judge + perfect loop (off the default hot path)
-  compose/fill.py       bg_prompt (scene + field contract + palette + no-text ban) · fill · flat-field fallback
+  layout/judge.py       code collision checks (hard_failures) + fix_collisions
+  layout/system.py      mechanical typesetting: fit, safe area, stacking, pill hug (keeps the plan)
+  layout/refine.py      review on the painting: placement + readability (recolour, colourway), ≤ MAX_JUDGE_ROUNDS
+  compose/fill.py       bg_prompt (planner scene + layout guide + no-text ban) · fill · flat-field fallback
   compose/prompts.py    size helpers + legacy bake prompts
   fidelity/manifest.py  layered manifest builder (bg + shape + image + text, pre-fitted text)
   fidelity/typo.py      font resolution + text fitting + as_weight/as_int tolerant coercion
@@ -330,6 +329,7 @@ workspace/              runtime data (brand kits under assets/ — not shipped; 
 
 | Commit | Updates |
 |--------|---------|
+| _uncommitted_ | **lean pipeline**: campaign extraction, fallback planners (fast/deep/skeletons), composition archetypes, grid + type-scale snapping, pre-fill contrast forcing (`judge_wireframe`), scrims/cards/glows (`backing`), and the post-composite readability judge removed from generation; one creative-director call per variant (request verbatim); the review pass (`layout/refine.py`) now owns readability (ink/pill recolour, logo colourway). Sections above that describe the removed steps are historical. |
 | `7a14c69` | wireframe-driven compose, text replace pass, screenshot-critique overlay fitting (pre-fill-repaint) |
 | `bdfb901` | docs: architecture notes |
 | `d0f1ae4` | **wireframe-to-fill pipeline** (fill paints the whole scene around pieces — masked inpaint/hole-fill retired), **op-based edit agent** (9 ops, `read_asset` tool, verbatim vs generated copy), **studio + recipe UX** (staged trail, copyable fill prompt, ref image) |

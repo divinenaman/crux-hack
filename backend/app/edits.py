@@ -590,14 +590,6 @@ def _readable_ink(bg: str, palette=None) -> str:
     return brand_colors.readable_ink(bg, palette)
 
 
-def _rects_overlap(a, b) -> bool:
-    try:
-        ax, ay, aw, ah = [float(v) for v in a]
-        bx, by, bw, bh = [float(v) for v in b]
-    except Exception:
-        return False
-    return ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah
-
 
 def _container_fill(role: str, fills: dict[str, str]) -> str | None:
     """The shape a label rides on: cta → cta_pill / cta_bg, x_label → x."""
@@ -609,71 +601,9 @@ def _container_fill(role: str, fills: dict[str, str]) -> str | None:
     return None
 
 
-def _covering_fill(text, placements) -> str | None:
-    """Fill of a filled shape the text sits inside (a card it was merged into),
-    found by geometry rather than by role name."""
-    from .layout.judge import is_solid
-
-    x, y, w, h = text.rect
-    for q in placements:
-        if q is text or not is_solid(q):
-            continue
-        qx, qy, qw, qh = q.rect
-        inter = max(0.0, min(x + w, qx + qw) - max(x, qx)) * max(0.0, min(y + h, qy + qh) - max(y, qy))
-        if inter >= 0.85 * max(1e-9, w * h):
-            return (q.style or {}).get("fill")
-    return None
-
-
-def judge_wireframe(brief, palette=None) -> list[str]:
-    """Deterministic readability judgement of the wireframe (before fill).
-
-    Flags pieces that won't read and remedies them with the brand's palette:
-    - label vs its container shape → change of TEXT colour
-    - text vs the colour field it sits on → change of TEXT colour when a palette
-      ink reads there (the planned colour story stays), else of the FIELD"""
-    from . import brand_colors
-    from .brief.placements import _intent_hex
-
-    notes: list[str] = []
-    shapes = {p.role: (p.style or {}).get("fill") or "" for p in (brief.placements or []) if p.kind == "shape"}
-    for p in brief.placements or []:
-        if p.kind != "text" or not (p.content or "").strip():
-            continue
-        st = dict(p.style or {})
-        ink = st.get("color") or brand_colors.dark_ink(palette)
-        cont = _container_fill(p.role, shapes) or _covering_fill(p, brief.placements)
-        if cont and _cr(ink, cont) < 3.0:
-            new = _readable_ink(cont, palette)
-            st["color"] = new
-            p.style = st
-            notes.append(f"⚠ contrast: {p.role} ink {ink} on {cont} → text set {new}")
-            ink = new
-        if cont:
-            continue  # a label reads against its own container, not the field under it
-        for f in brief.bg_fields or []:
-            if not _rects_overlap(p.rect, f.rect):
-                continue
-            fcol = f.color or _intent_hex(f.intent, "")
-            if not fcol or _cr(ink, fcol) >= 3.0:
-                continue
-            new = brand_colors.ink_that_reads(fcol, palette)
-            if new and new.upper() == str(ink).upper():
-                continue  # already the best the palette has
-            if new:
-                st["color"] = new
-                p.style = st
-                notes.append(f"⚠ contrast: {p.role} ink {ink} on field {fcol} → text set {new}")
-                ink = new
-            else:
-                newf = brand_colors.field_for(ink, palette)
-                f.color = newf
-                notes.append(f"⚠ contrast: {p.role} ink {ink} on field {fcol} → background field set {newf}")
-    return notes
-
 
 def judge_wireframe_layers(manifest: dict) -> tuple[dict, list[str]]:
-    """Same judgement over manifest layers (edit flow) — container clashes only;
+    """Readability over manifest layers (edit flow): a label against its container only;
     the fields are derived from the inks at prompt time, so ink fixes keep them
     consistent."""
     notes: list[str] = []

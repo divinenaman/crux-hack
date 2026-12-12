@@ -38,6 +38,7 @@ export const api = {
   job: (bid, jid) => get(`/api/brands/${bid}/jobs/${jid}`),
   manifest: (bid, jid, draft = "generated") => get(`/api/brands/${bid}/jobs/${jid}/manifest?draft=${encodeURIComponent(draft)}`),
   createEdit: (bid, jid, parent, instruction) => post(`/api/brands/${bid}/jobs/${jid}/edits`, { parent, instruction }),
+  autofix: (bid, jid, parent, chat_id = "") => post(`/api/brands/${bid}/jobs/${jid}/autofix`, { parent, chat_id }),
   edit: (bid, jid, eid) => get(`/api/brands/${bid}/jobs/${jid}/edits/${eid}`),
   refUrl: (bid, assetId) => `/api/brands/${bid}/refs/${assetId}`,
   chats: (bid) => get(`/api/brands/${bid}/chats`),

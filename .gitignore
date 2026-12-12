@@ -33,3 +33,4 @@ backend/.env
 
 # frontend helpers live in frontend/src/lib (the 'lib' rule above is for Python venvs)
 !frontend/src/lib/
+backend.log

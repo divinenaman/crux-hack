@@ -15,12 +15,16 @@ messages as they land, so the thread shows the work as it happens.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import uuid
+from datetime import date
 from pathlib import Path
 
 from . import config, store
+
+log = logging.getLogger("crux.chat")
 
 _locks: dict[str, threading.Lock] = {}
 POLL_S = 2.0
@@ -275,7 +279,7 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "generate", "description": "Design new marketing visuals (flyer, ad, social post, poster, infographic) for the brand.",
         "parameters": {"type": "object", "properties": {
-            "brief": {"type": "string", "description": "What to make and what it should say: format, offer, audience, key facts or stats."},
+            "brief": {"type": "string", "description": "What to make and what it should say: format, offer, audience, key facts or stats. Carry the user's facts (offers, prices, codes, dates, names) and explicit design directions over word for word."},
             "ratio": {"type": "string", "enum": ["1:1", "4:5", "9:16", "16:9"]},
             "variants": {"type": "integer", "minimum": 1, "maximum": 4}},
             "required": ["brief"]}}},
@@ -293,8 +297,8 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {}}}},
 ]
 
-SYSTEM = """You are the design assistant for the brand {brand}. You make marketing visuals by calling tools.
-- To make something new, call generate with a full brief (format, message, facts). Pick a ratio that fits (flyer 4:5, story 9:16, post 1:1, banner 16:9) and 2 variants unless asked.
+SYSTEM = """You are the design assistant for the brand {brand}. You make marketing visuals by calling tools. Today is {today}.
+- To make something new, call generate with a full brief (format, message, facts). Keep every fact the user gave (offers, prices, codes, dates, names) and every explicit direction about the design word for word; do not add facts or design choices of your own, and do not restate the brand kit (colours, fonts, logo rules): the designer already has it. Pick a ratio that fits (flyer 4:5, story 9:16, post 1:1, banner 16:9) and 2 variants unless asked.
 - To change the current design, call edit with the change in plain words. Current design: {current}.
 - Use find_assets to show the brand's assets and brand_info for its rules when it helps.
 - Generation takes several minutes; the progress shows up in the chat on its own. After calling a tool, reply in one or two short sentences saying what you started. Do not invent results.
@@ -325,6 +329,7 @@ def search_assets(brand_id: str, query: str) -> list:
 
 def _dispatch(brand_id: str, chat_id: str, starters: dict):
     def run(name: str, args: dict) -> str:
+        log.info("[%s] tool %s %s", chat_id, name, json.dumps(args)[:200])
         chat = load_chat(brand_id, chat_id) or {}
         ctx = chat.get("context", {})
         if name == "generate":
@@ -375,7 +380,8 @@ def reply(brand_id: str, chat_id: str, starters: dict) -> None:
         current = f"job {ctx['job_id']} draft {ctx['draft']}" if ctx.get("draft") else "none yet"
         turns = [m for m in chat.get("messages", []) if m["role"] in ("user", "assistant") and m.get("text")][-10:]
         history = "\n".join(f"{m['role']}: {m['text']}" for m in turns)
-        answer = llm.chat_agent(SYSTEM.format(brand=brand, current=current), history, TOOLS,
+        log.info("[%s] agent replying", chat_id)
+        answer = llm.chat_agent(SYSTEM.format(brand=brand, current=current, today=date.today().isoformat()), history, TOOLS,
                                 _dispatch(brand_id, chat_id, starters), max_rounds=4)
         post(brand_id, chat_id, "assistant", (answer or "Done.").strip())
     except Exception as e:  # the chat must always answer, even when the model is down

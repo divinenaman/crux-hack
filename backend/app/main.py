@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 import time
 from pathlib import Path
@@ -57,7 +58,7 @@ def health():
         if config.IMAGE_BACKEND == "fal"
         else config.CF_I2I_MODEL
         if config.IMAGE_BACKEND == "cloudflare"
-        else config.IMAGE_MODEL
+        else config.image_model_label()
     )
     return {
         "ok": True,
@@ -122,6 +123,7 @@ def ingest(brand_id: str, req: IngestReq):
 
 
 _ingest_state: dict[str, dict] = {}
+_ingest_log = logging.getLogger("crux.ingest")
 
 
 def _ingest_bg(brand_id: str, root: str):
@@ -129,11 +131,15 @@ def _ingest_bg(brand_id: str, root: str):
     _ingest_state[brand_id] = st
 
     def on_log(m):
+        _ingest_log.info("[%s] %s", brand_id, m)
         st["log"].append(str(m))
 
+    _ingest_log.info("[%s] ingest started from %s", brand_id, root)
     try:
         st["result"] = flow.ingest(brand_id, root, on_log=on_log)
+        _ingest_log.info("[%s] ingest finished", brand_id)
     except Exception as e:
+        _ingest_log.exception("[%s] ingest failed", brand_id)
         st["error"] = str(e)
     st["running"] = False
     st["finished"] = time.time()
@@ -302,10 +308,14 @@ def get_edit(brand_id: str, job_id: str, edit_id: str):
     raise HTTPException(404, "edit not found")
 
 
-def _edit_safe(brand_id: str, job_id: str, parent: str, instruction: str):
+def _edit_safe(brand_id: str, job_id: str, parent: str, instruction: str, runner=None):
     try:
-        create_edit_draft(brand_id, job_id, parent, instruction)
+        if runner is not None:
+            runner(brand_id, job_id, parent)
+        else:
+            create_edit_draft(brand_id, job_id, parent, instruction)
     except Exception as e:
+        logging.getLogger("crux.edit").exception("[%s] edit on %s failed", job_id, parent)
         job = store.load_job(brand_id, job_id)
         if job:
             for e_ in job.edits:
@@ -326,6 +336,34 @@ def post_edit(brand_id: str, job_id: str, req: EditReq):
     if job.status != "done":
         raise HTTPException(400, "job not finished")
     threading.Thread(target=_edit_safe, args=(brand_id, job_id, req.parent, req.instruction), daemon=True).start()
+    return {"ok": True}
+
+
+class AutofixReq(BaseModel):
+    parent: str = ""
+    chat_id: str = ""
+
+
+@app.post("/api/brands/{brand_id}/jobs/{job_id}/autofix")
+def post_autofix(brand_id: str, job_id: str, req: AutofixReq):
+    """One judge-and-refine pass on a draft's placement; the result is a new draft.
+    With chat_id, the chat shows it starting and posts the result when ready."""
+    from .autofix import LABEL, create_autofix_draft
+
+    job = store.load_job(brand_id, job_id)
+    if not job:
+        raise HTTPException(404, "not found")
+    if job.status != "done":
+        raise HTTPException(409, "the job is busy; try again when it is done")
+    parent = req.parent or "generated"
+    if req.chat_id:
+        _chat_or_404(brand_id, req.chat_id)
+        n_before = sum(1 for e in job.edits if e.id.startswith("edit-"))
+        chat_mod.post(brand_id, req.chat_id, "user", f"{LABEL} on {parent}")
+        threading.Thread(target=chat_mod.watch_edit, args=(brand_id, req.chat_id, job_id, n_before), daemon=True).start()
+    threading.Thread(
+        target=_edit_safe, args=(brand_id, job_id, parent, "", create_autofix_draft), daemon=True
+    ).start()
     return {"ok": True}
 
 

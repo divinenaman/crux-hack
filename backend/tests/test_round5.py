@@ -1,9 +1,8 @@
 """Regressions from the first full design-system run."""
 from pathlib import Path
 
-from app import edits
 from app.layout import judge, system
-from app.models import BgField, Brief, CopyBlock, Placement
+from app.models import Brief, CopyBlock, Placement
 
 NUNITO = str(Path(__file__).resolve().parents[2] / "workspace" / "fonts" / "Nunito.ttf")
 
@@ -16,13 +15,6 @@ def test_weights_written_as_words_do_not_crash_the_checks():
     b = Brief(job_id="j", use_case="x", copy=CopyBlock(headline="h"),
               placements=[T("headline", [0.1, 0.1, 0.8, 0.1], "Hello", weight="SemiBold")])
     assert judge.hard_failures(b) == []
-
-
-def test_a_readable_pair_is_not_flagged_or_rewritten_to_itself():
-    b = Brief(job_id="j", use_case="x", copy=CopyBlock(headline="h"),
-              placements=[T("headline", [0.1, 0.1, 0.8, 0.1], "Hello", color="#4B4B4B")],
-              bg_fields=[BgField(rect=[0, 0, 1, 0.3], color="#F7F7F7")])
-    assert edits.judge_wireframe(b, palette=[{"hex": "#4B4B4B"}, {"hex": "#F7F7F7"}]) == []
 
 
 def test_characters_the_font_lacks_are_replaced_not_drawn_as_boxes():

@@ -249,6 +249,8 @@ input, textarea, select { font-family: inherit; }
 .run-steps figcaption { font-size: 10px; color: #6b7891; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .run-edit { border: 1px solid #0b1a3a; background: #fff; color: #0b1a3a; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .run-edit.on, .run-edit:hover { background: #0b1a3a; color: #fff; }
+.run-edit:disabled, .step-focus:disabled { opacity: 0.6; cursor: default; }
+.run-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .run-wait { font-size: 12px; color: #9aa6bd; }
 
 /* slots waiting for their step */

@@ -24,7 +24,7 @@ def planned(**kw):
 def test_the_planner_writes_a_plan_a_background_prompt_and_a_palette():
     for field in ('"image_plan"', '"bg_prompt"', '"palette"'):
         assert field in fastplan.DESIGN_SYSTEM
-    assert "using few or none is fine" in fastplan.DESIGN_SYSTEM
+    assert "few or none is fine" in fastplan.DESIGN_SYSTEM
 
 
 def test_both_painters_paint_from_the_plans_own_prompt():
@@ -62,3 +62,9 @@ def test_a_design_keeps_one_logo():
 def test_the_card_carries_the_plan(tmp_path):
     (tmp_path / "j_v1_plan.json").write_text(json.dumps({"image_plan": "A quiet desk at dawn.", "palette": ["#58CC02"]}))
     assert chat.variant_progress(tmp_path, "j_v1")["plan"]["image_plan"] == "A quiet desk at dawn."
+
+
+def test_the_layout_painter_gets_the_plans_scene_not_coordinate_boxes():
+    p = fill.bg_prompt(planned())
+    assert "A sunlit desk at dawn" in p and "full-bleed" in p and "NO TEXT" in p
+    assert "x=" not in p and "copy-safe" not in p and "Backing field" not in p

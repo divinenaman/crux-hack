@@ -1,4 +1,4 @@
-"""The LLM design planner returns the model's concept (not the template fallback)."""
+"""The LLM creative director: the request verbatim, freedom inside the brand, no template fallback."""
 import json
 
 from app import llm, store
@@ -40,23 +40,37 @@ def test_an_infographic_brief_gets_infographic_layouts(monkeypatch):
     assert len({s for s in systems}) == 2  # each concept gets a different infographic layout
 
 
-def test_an_ad_brief_keeps_the_ad_compositions(monkeypatch):
+def test_an_ad_brief_gets_creative_freedom_not_a_composition_template(monkeypatch):
     systems = _systems(monkeypatch, "Flyer for the summer streak challenge")
-    assert all("ONE COPY BLOCK" in s and "ONE FOCAL POINT" in s for s in systems)
+    assert all("INFOGRAPHIC" not in s and "ONE COPY BLOCK" not in s for s in systems)
+    assert "variant 1 of 2" in systems[0] or "variant 1 of 2" in systems[1]
+    assert all("full creative freedom" in s for s in systems)
 
 
-def test_an_unusable_concept_is_asked_again_not_replaced_by_template_copy(monkeypatch):
+def test_the_request_reaches_the_planner_verbatim(monkeypatch):
     flame = Asset(id="flame", name="streak flame", kind="charm", png="x.png", cls="element")
     monkeypatch.setattr(store, "query_assets", lambda *a, **k: [flame])
-    replies = ["", "not json at all", json.dumps(DESIGN)]
+    users = []
+    monkeypatch.setattr(llm, "chat_text", lambda system, user, **k: users.append(json.loads(user)) or json.dumps(DESIGN))
+    ask = "Variant 1 - 'My New Year resolution: learn a language'. Feather Green #58CC02."
+    fastplan.plan_cohorts_llm("duo", ask, Grammar(brand="Duolingo"), n=1)
+    assert users[0]["request"] == ask
+
+
+def test_an_unusable_concept_is_asked_again(monkeypatch):
+    flame = Asset(id="flame", name="streak flame", kind="charm", png="x.png", cls="element")
+    monkeypatch.setattr(store, "query_assets", lambda *a, **k: [flame])
+    replies = ["not json at all", json.dumps(DESIGN)]
     monkeypatch.setattr(llm, "chat_text", lambda *a, **k: replies.pop(0))
     out = fastplan.plan_cohorts_llm("duo", "Flyer for the summer streak challenge", Grammar(brand="Duolingo"), n=1)
     assert out[0].copy.headline == "Five minutes. Every day."
 
 
-def test_a_request_is_never_used_as_the_headline():
-    assert not fastplan._headline("Flyer for Duolingo's summer streak challenge").lower().startswith("flyer")
-    assert not fastplan._headline("Infographic: Duolingo by the numbers").lower().startswith("infographic")
+def test_a_concept_that_stays_unusable_is_dropped_never_template_copy(monkeypatch):
+    flame = Asset(id="flame", name="streak flame", kind="charm", png="x.png", cls="element")
+    monkeypatch.setattr(store, "query_assets", lambda *a, **k: [flame])
+    monkeypatch.setattr(llm, "chat_text", lambda *a, **k: "not json")
+    assert fastplan.plan_cohorts_llm("duo", "Flyer", Grammar(brand="Duolingo"), n=1) == []
 
 
 def test_the_llm_concept_survives_to_the_cohort(monkeypatch):
@@ -67,3 +81,7 @@ def test_the_llm_concept_survives_to_the_cohort(monkeypatch):
     assert len(out) == 1
     assert out[0].copy.headline == "Five minutes. Every day."
     assert any(p.asset_id == "flame" for p in out[0].placements)
+
+
+def test_an_occasion_in_the_request_is_shown_in_the_picture_by_default():
+    assert "occasion or season" in fastplan.DESIGN_SYSTEM and "unless the user says otherwise" in fastplan.DESIGN_SYSTEM

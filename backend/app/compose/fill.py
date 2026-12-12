@@ -1,20 +1,20 @@
 """Background fill — the ONLY job the image model gets.
 
-The transparent layout reference (real pieces — assets, logos, text, and shapes
-in their final positions and colours) goes to the image model. The prompt describes
-the background scene to paint around those pieces. The
+The layout reference (real pieces: assets, logos, text and shapes in their final
+positions and colours) goes to the image model with the planner's own scene
+prompt; it paints the full scene behind those pieces. The
 returned image is the finished background: the real pieces are pasted on top
 in code at their recorded positions (canvas size == image size). Nothing to
 strip, nothing to measure.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
 from .. import config, llm
-from ..brief.placements import _intent_hex, is_dark
-from ..layout.canvas import DEFAULT_TEXT_COLOR
+from ..brief.placements import is_dark
 from ..models import Brief
 
 _BG_FORBID = (
@@ -27,6 +27,8 @@ _BG_FORBID = (
     "Leave out anything that normally carries writing — signs, shop fronts, carts, posters, book "
     "covers, screens, jerseys, plates — and never scatter letter- or symbol-shaped confetti."
 )
+
+log = logging.getLogger("crux.fill")
 
 
 def _size_str(ratio: str) -> str:
@@ -255,51 +257,17 @@ def fieldmap_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
 
 
 def bg_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
+    """The painter's prompt: the planner's own scene, the layout as a guide, no lettering.
+    No coordinates or colour boxes: the planner already wrote where the scene stays calm."""
     lines = _scene_lines(brief, grammar, brand_id) + [
-        "BACKGROUND ONLY. Use the attached transparent layout image as a spatial and visual guide. "
-        "Create one coherent, polished campaign scene that complements the visible brand imagery. "
-        "The application will composite the exact foreground over your result.",
-        "Paint the transparent areas only. Keep all foreground placement areas clear; never create "
-        "a second copy of any visible element. Preserve calm, uncluttered negative space where copy sits.",
+        "BACKGROUND ONLY. The attached image is the finished ad's layout: the real copy, artwork and logo "
+        "on a blank canvas. The blank (white or see-through) canvas is EMPTY, not a colour to keep: paint "
+        "one coherent, polished, full-bleed scene across the whole canvas, edge to edge. The application "
+        "composites the exact pieces back on top.",
+        "Use the layout only to see where the pieces sit: never redraw, copy or restyle any of them; keep "
+        "the area behind each text calm and in contrast with its colour so it reads once placed.",
+        _BG_FORBID,
     ]
-    for p in brief.placements or []:
-        x, y, w, h = [round(float(v), 3) for v in p.rect]
-        st = p.style or {}
-        if p.kind == "text":
-            ink = st.get("color") or DEFAULT_TEXT_COLOR
-            if ink.upper() != "#FFFFFF":
-                lines.append(
-                    f"Keep the copy-safe area at x={x}, y={y}, w={w}, h={h} and a small margin "
-                    "bright, smooth, and warm ivory. This is mandatory for legibility; no dark "
-                    "imagery, shadows, stars, objects, or strong texture in this area."
-                )
-            else:
-                lines.append(
-                    f"Keep the area at x={x}, y={y}, w={w}, h={h} dark and visually quiet for "
-                    "the white foreground copy."
-                )
-        elif p.kind == "image":
-            lines.append(
-                f"Leave the mapped image area at x={x}, y={y}, w={w}, h={h} visually quiet; "
-                "the exact image is composited by the application."
-            )
-    for i, f in enumerate(brief.bg_fields or []):
-        x, y, w, h = [round(float(v), 2) for v in f.rect]
-        col = f.color or _intent_hex(f.intent, "") or ""
-        tone = "deep navy" if col and is_dark(col) else "light warm neutral"
-        lines.append(
-            f"Backing field at x={x}, y={y}, w={w}, h={h}: keep it {tone} and low-detail."
-        )
-    lines += [
-        "Contrast is mandatory: dark foreground copy always needs a light background; white copy "
-        "needs a dark one. Prioritize readability over dramatic lighting. Keep one scene, avoid "
-        "lettering and logos, and let the mapped foreground remain dominant.",
-    ]
-    if grammar and getattr(grammar, "palette", None):
-        pal = ", ".join(p.get("name", "") for p in grammar.palette[:8] if p.get("name"))
-        if pal:
-            lines.append(f"Coordinate with these brand palette names: {pal}.")
-    lines.append(_BG_FORBID)
     return "\n".join(lines)
 
 
@@ -310,7 +278,7 @@ def fill_background(
     workdir: Path | None = None,
     on_prepared: Callable[[str, str], None] | None = None,
 ) -> tuple[str, str, str]:
-    """Send the complete transparent layout reference; paint the background around it.
+    """Send the layout reference; the painter paints the full scene behind the pieces.
 
     Returns (bg_path, fill_prompt, wireframe_path)."""
     from ..layout.canvas import render_layout
@@ -328,8 +296,8 @@ def fill_background(
         from .. import store
 
         grammar = store.load_grammar(brand_id) if brand_id else None
-    except Exception:
-        pass
+    except Exception as e:  # the plan's own prompt still paints without the brand grammar
+        log.warning("fill: brand grammar unavailable for %s (%s)", brand_id, str(e)[:80])
     prompt = fieldmap_prompt(brief, grammar, brand_id) if config.FILL_REFERENCE == "fieldmap" else bg_prompt(brief, grammar, brand_id)
     if on_prepared:
         on_prepared(prompt, str(wire))

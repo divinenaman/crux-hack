@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, fileUrl } from "../api";
 import { zoomProps } from "../lib/zoom";
+import AutofixButton from "../components/AutofixButton";
 import CanvasEditor from "../components/CanvasEditor";
 
 const POLL_MS = 1500;
@@ -216,7 +217,7 @@ function clock(seconds) {
 }
 
 function RunCard({ run, context, onFocus }) {
-  const { brandId } = useParams();
+  const { brandId, chatId } = useParams();
   const [openDraft, setOpenDraft] = useState(null);
   const live = run.variants.some((v) => !v.draft && v.status !== "failed");
   const now = useNow(live);
@@ -273,13 +274,16 @@ function RunCard({ run, context, onFocus }) {
               })}
             </div>
             {v.draft ? (
-              <button className={`run-edit${openDraft === v.draft ? " on" : ""}`}
-                      onClick={() => {
-                        if (openDraft !== v.draft) onFocus(run.job_id, v.draft);
-                        setOpenDraft((d) => (d === v.draft ? null : v.draft));
-                      }}>
-                {openDraft === v.draft ? "Close editor" : "Edit layers"}
-              </button>
+              <div className="run-actions">
+                <button className={`run-edit${openDraft === v.draft ? " on" : ""}`}
+                        onClick={() => {
+                          if (openDraft !== v.draft) onFocus(run.job_id, v.draft);
+                          setOpenDraft((d) => (d === v.draft ? null : v.draft));
+                        }}>
+                  {openDraft === v.draft ? "Close editor" : "Edit layers"}
+                </button>
+                <AutofixButton brandId={brandId} jobId={run.job_id} draft={v.draft} chatId={chatId} />
+              </div>
             ) : (
               <span className="run-wait">{v.status === "ready" ? `${v.wait || "finishing"}…` : `${v.status || "planning"}…`}</span>
             )}
@@ -321,7 +325,7 @@ function groupSteps(messages) {
 }
 
 function Message({ m, startOpen = false, focused = false, onFocus }) {
-  const { brandId } = useParams();
+  const { brandId, chatId } = useParams();
   const [open, setOpen] = useState(startOpen);
   useEffect(() => {
     if (startOpen) setOpen(true);
@@ -339,6 +343,9 @@ function Message({ m, startOpen = false, focused = false, onFocus }) {
         <span className="step-actions">
           {m.draft && !focused && onFocus && (
             <button className="step-focus" onClick={() => onFocus(m.job_id, m.draft)}>Edit this one</button>
+          )}
+          {m.draft && m.job_id && (
+            <AutofixButton brandId={brandId} jobId={m.job_id} draft={m.draft} chatId={chatId} className="step-focus" />
           )}
           {m.draft && (
             <button className="step-layers" onClick={() => setOpen((o) => !o)}>

@@ -43,37 +43,24 @@ Earlier pipeline test report: **[docs/TESTING.md](docs/TESTING.md)** (pre layout
    **layout-first classification**: every asset is an `element` (placeable: logos,
    charms, icons, shapes, UI cards — often in several **colourways** grouped together)
    or a `reference` (full images/scenes → inspiration + palette examples only).
-2. **Plan** 3 distinct idea cohorts (thinking model) as **layout specs**: exact copy +
-   font colours, placed elements (colourway-coordinated), shapes, and **bg colour
-   fields** — the contrast contract for the background (text has no box behind it,
-   only font colour, so the painted field must carry the contrast).
-3. **Wireframe: positioned → judged** — code renders the transparent layout proof
-   (exact-colour brand-font text, element PNGs, and designed shapes) and a deterministic
-   judge enforces the contrast contract (label vs its container, text vs its colour
-   field) **before any pixels are generated**. Creative layouts come from six
-   composition archetypes, each with one mandatory rule-break (bleed / overlap /
-   tilted piece).
-3b. **Design system** (`layout/system.py`, brand-agnostic) — the plan is set like a
-   designer would: 6% safe margins, a 12-column grid, shared alignment edges, display
-   weight floors, a modular type scale (one size per role, headline ≥ 2× body when the
-   space allows, reading copy ≥ 2.2% of the short side), copy stacked with a rhythm gap,
-   text inset in cards, CTA pills hugging labels, rasters never blown up past 1.25×.
-   `layout/judge.hard_failures` then measures where the glyphs land (overlapping
-   lettering, pieces on text, text flush in its card) and the reasoning model fixes only
-   those. Planning rules are engagement-led: one focal point, one copy block with the CTA
-   under it, a 3-second headline with a hook.
-4. **Fill** — the image model paints the **whole scene around the pieces** from the
-   wireframe reference, leaving clean flat colour fields under every text block
-   (prompt carries the scene story + per-field hexes + palette and *forbids* any
-   text/logos/UI). On API failure the fields fall back to exact flat colours.
-5. **Composite + judge** — after the fill, code measures the painted pixels under each
-   text block: a palette ink if one reads, else a gradient scrim from the nearest edge (or a
-   card mid-canvas); the logo takes the colourway that contrasts with what is under it.
-   A vision judge ranks all variants on engagement (thumb-stop, 3-second read, CTA, craft)
-   to pick the winner. Then pieces are pasted on top in code and a vision judge
-   checks what the eye actually sees: unreadable pieces get the smallest remedy
-   (ink/container recolour — palette-coordinated, tone-guarded; never a second
-   fill), synced back and re-composited.
+2. **Plan** — a creative-director LLM designs each variant (in parallel) from the
+   user's request verbatim, the brand kit and the real asset pool, with full creative
+   freedom inside the brand and what the user asked for: concept, exact copy with font
+   colours, placed brand assets, shapes, and its own prompt for the painter. No fixed
+   composition templates, no rule-based fallback planner.
+3. **Typeset + check** (`layout/system.py`, `layout/judge.py`) — code keeps the
+   planner's positions, sizes and weights, fits text to its box (never under a
+   phone-readable floor), keeps it in the 6% safe area, hugs CTA pills to their labels,
+   and never blows a raster up. Collisions (text on text, art on lettering, art stacked
+   on art, anything on the logo) go to the reasoning model to fix.
+4. **Paint** — layout-first: the image model paints the full scene behind the layout
+   reference; background-first: it paints the scene, then a vision model places the
+   pieces on it. The painter is told to draw no text, logos or brand characters.
+5. **Review** — the logo takes the colourway that reads on the painting; then a vision
+   judge compares the render with the plan and fixes placement and readability (move,
+   resize or drop art, move copy blocks, recolour a text's ink or a pill's fill, switch
+   the logo's colourway), up to two rounds. A vision judge ranks the variants to pick
+   the winner.
 6. **Deliver** the winner manifest instantly — **separation by construction**:
    background raster + shape layers + image layers + text layers. Nothing was ever
    baked and stripped back out. **Edit** forever: text edits patch layers instantly,
@@ -86,8 +73,8 @@ Earlier pipeline test report: **[docs/TESTING.md](docs/TESTING.md)** (pre layout
 | Rule | Enforcement |
 |------|-------------|
 | Text is **always** exact live layers in the brand font (garbled model text is impossible — the model never draws text) | `layout/canvas.py` + `fidelity/manifest.py` — placed at planned rects, fitted with real font metrics |
-| Logo/elements are **exact brand assets** (colourway-coordinated with their field) | `ingest/groups.py` colourway groups + `brief/placements.py::coordinate` |
-| Text readability — text has only a font colour, so the bg field must carry contrast | planned: `coordinate()` (≥4.5:1 per field) · pre-fill: `judge_wireframe` (det) · after fill: `judge_readability` (vision, `bg_tone` guard + brand palette) flips ink or container |
+| Logo/elements are **exact brand assets** (the logo's colourway follows the painted pixels) | `ingest/groups.py` colourway groups + `compose/backing.py::fit_logo_colorway` |
+| Text readability — judged on the painted image | `layout/refine.py` review: palette recolour of ink or pill, or a move (≤ 2 rounds) |
 | Background is separable from every element | fill paints blank space only (keep-out mask) · pieces composited on top in code · manifest layers ARE the pieces |
 
 Models propose; **code enforces**.
@@ -99,15 +86,17 @@ Models propose; **code enforces**.
 ```
 Brand kit ─ingest─▶ catalog (element|reference, colourway groups) + grammar + fonts
                        │
-prompt ─▶ composition archetypes (LLM T=0.85; 6 styles + rule-break doctrine)
-                       │        fallback: 3 deterministic skeletons
-       N layout specs (copy, placements, bg fields) ── parallel variants
+prompt ─▶ creative director LLM per variant (request verbatim + brand kit + assets)
                        │
-       transparent proof (exact-colour text + real pieces) ─ judge_wireframe (det)
+       N designs (copy, placements, scene prompt) ── parallel variants
                        │
-       fill: model paints the WHOLE scene + clean colour fields (no text/logos)
-                       │        (flat-field fallback on API failure)
-       composite (live pieces on top) ─ judge_readability (vision + bg_tone guard)
+       typeset + collision check (code; reasoning model fixes collisions)
+                       │
+       paint: layout reference → full scene  |  scene first → vision places pieces
+                       │
+       logo colourway ─ review (vision: placement + readability, ≤ 2 rounds)
+                       │
+       composite (live pieces on top)
                        │
        winner ─▶ manifest (bg raster + shape + image + text layers)
                        │
@@ -116,7 +105,7 @@ prompt ─▶ composition archetypes (LLM T=0.85; 6 styles + rule-break doctrine
 
 | Model | Role |
 |-------|------|
-| LiteLLM gateway — `open-fast` (default text; `pro` alias) | archetypes, copy, design specs (T=0.85), edit classification |
+| LiteLLM gateway — `open-fast` (default text; `pro` alias) | design concepts, copy, placements (T=0.85), edit classification |
 | LiteLLM — `kimi-latest` (vision) | post-fill readability judge (palette + `bg_tone` guard) |
 | Fal.ai — Seedream 5.0 Lite Edit (default image model) | background fills from a layout reference; exact text and brand elements are composited as separate layers |
 | Cloudflare Workers AI — FLUX.2 klein (free) | `IMAGE_BACKEND=cloudflare`: one reference (a text-free colour-field map), exact size, several accounts rotate on quota |
@@ -130,7 +119,7 @@ Details + module map + constraints: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 
 ```
 backend/app/           FastAPI app — flow.py orchestrates the pipeline
-  brief/               composition-archetype planner + placement/colour-contract helpers
+  brief/               creative-director planner + placement validation helpers
   layout/              canvas renderer (wireframe proof/composite — tilt, none-paint) + optional perfect-loop judge
   compose/             fill.py (whole-scene background fill + colour fields) + prompts
   fidelity/            manifest builder, text fitting (typo, tolerant weights), preview composite

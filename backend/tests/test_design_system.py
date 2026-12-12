@@ -1,6 +1,6 @@
-"""The design-system pass turns a free-form plan into a designed layout:
-safe margins, grid, shared edges, a type scale, vertical rhythm, honest
-element sizes. Brand-agnostic."""
+"""The design-system pass does the mechanical typesetting only: safe margins,
+type that fits its box, vertical rhythm, honest element sizes. It keeps the
+planner's positions, sizes and weights (no grid, no forced type scale)."""
 from PIL import Image
 
 from app.layout import system
@@ -21,33 +21,6 @@ def test_text_stays_inside_the_safe_margins():
     assert x >= system.MARGIN - 1e-6 and y >= system.MARGIN - 1e-6 and x + w <= 1 - system.MARGIN + 1e-6
 
 
-def test_near_aligned_left_edges_share_one_edge():
-    b = system.apply(mk(T("headline", [0.08, 0.1, 0.8, 0.12], "Keep your streak"),
-                        T("sub", [0.11, 0.3, 0.7, 0.06], "All August long"),
-                        T("body", [0.09, 0.45, 0.6, 0.06], "One lesson a day")))
-    lefts = {round(p.rect[0], 4) for p in b.placements}
-    assert len(lefts) == 1
-
-
-def test_one_size_per_role_and_a_clear_hierarchy():
-    b = system.apply(mk(T("headline", [0.1, 0.1, 0.8, 0.15], "Duolingo by the numbers"),
-                        T("stat", [0.1, 0.4, 0.35, 0.12], "100M+"), T("stat", [0.55, 0.4, 0.2, 0.08], "40+"),
-                        T("body", [0.1, 0.8, 0.8, 0.06], "Illustrative figures for a monthly report")))
-    size = {}
-    for p in b.placements:
-        size.setdefault(p.role, set()).add(p.style["size"])
-    assert len(size["stat"]) == 1
-    assert max(size["headline"]) >= 2 * max(size["body"])
-
-
-def test_display_type_is_set_heavy_enough_to_read_at_thumbnail_size():
-    b = system.apply(mk(T("headline", [0.1, 0.1, 0.8, 0.15], "Keep your streak", weight=300),
-                        T("cta", [0.1, 0.8, 0.3, 0.06], "Start", weight=200),
-                        T("body", [0.1, 0.5, 0.8, 0.06], "One lesson a day", weight=300)))
-    w = {p.role: p.style["weight"] for p in b.placements}
-    assert w["headline"] >= 700 and w["cta"] >= 600 and w["body"] >= 400
-
-
 def test_body_never_drops_below_phone_readable_size():
     b = system.apply(mk(T("headline", [0.1, 0.1, 0.5, 0.05], "Keep your streak going all summer long"),
                         T("body", [0.1, 0.5, 0.8, 0.2], "One lesson a day")), )
@@ -55,9 +28,7 @@ def test_body_never_drops_below_phone_readable_size():
     body = next(p for p in b.placements if p.role == "body")
     head = next(p for p in b.placements if p.role == "headline")
     assert body.style["size"] >= system.MIN_FRAC * min(W, H) - 1
-    # the headline was given too little room to reach 2x: readable body copy wins,
-    # and the headline is still the largest
-    assert head.style["size"] > body.style["size"]
+    assert head.style["size"] >= system.MIN_FRAC * min(W, H) - 1
 
 
 def test_stacked_text_gets_even_rhythm_and_never_overlaps():
@@ -95,3 +66,10 @@ def test_small_raster_elements_are_not_blown_up(tmp_path, monkeypatch):
     b = system.apply(mk(p, ratio="1:1"), brand_id="duo")
     w_px = b.placements[0].rect[2] * 1024
     assert w_px <= 120 * system.MAX_UPSCALE + 1
+
+
+def test_the_planners_position_size_and_weight_are_kept():
+    b = system.apply(mk(T("headline", [0.13, 0.1, 0.7, 0.2], "Keep it", size=90, weight=300)))
+    p = b.placements[0]
+    assert round(p.rect[0], 4) == 0.13  # not snapped to a grid column
+    assert p.style["size"] == 90 and p.style["weight"] == 300

@@ -7,6 +7,8 @@ Signatures are kept identical to the old multi-provider client so the rest of
 the pipeline is untouched.
 """
 import base64
+import functools
+import logging
 import mimetypes
 import re
 import time
@@ -16,6 +18,9 @@ from openai import OpenAI
 
 from . import config
 from .imutil import ensure_raster
+from .logs import timed
+
+log = logging.getLogger("crux.llm")
 
 _client = None
 
@@ -144,11 +149,13 @@ def _nv_complete(role: str, model: str, **kwargs):
 def _complete(role: str, model: str, **kwargs):
     """One chat completion on the configured backend (litellm gateway or NVIDIA)."""
     if _use_nvidia():
-        return _nv_complete(role, model, **kwargs)
+        with timed(log, f"{role} call (nvidia, {model})"):
+            return _nv_complete(role, model, **kwargs)
     kwargs["model"] = _resolve_model(model)
     if kwargs["model"].startswith("open"):
         kwargs["reasoning_effort"] = "none"
-    return client().chat.completions.create(**kwargs)
+    with timed(log, f"{role} call ({kwargs['model']})"):
+        return client().chat.completions.create(**kwargs)
 
 
 def chat_text(system: str, user: str, model: str = "flash", json_mode: bool = False, timeout: float = 300.0, attempts: int = 4, temperature: float = 0.4) -> str:
@@ -721,6 +728,21 @@ def _edit_model_of(backend: str, model: str | None) -> str:
     return model or config.CF_I2I_MODEL
 
 
+def _logged_image(kind: str):
+    """Time every image call in the terminal: backend, size, seconds."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            be = _backend_of(kwargs.get("backend"))
+            if be == "openai":
+                be = f"openai {config.OPENAI_IMAGE_MODEL} {config.OPENAI_IMAGE_MODE}"
+            with timed(log, f"image {kind} via {be} {kwargs.get('size', '')}".rstrip()):
+                return fn(*args, **kwargs)
+        return inner
+    return wrap
+
+
+@_logged_image("generate")
 def generate_image(
     prompt: str,
     ref_paths: list[str | Path] | None = None,
@@ -740,6 +762,10 @@ def generate_image(
     be = _backend_of(backend)
     if be == "fal" and config.FAL_KEY:
         return _fal_run(model or config.FAL_T2I_MODEL, _fal_body_t2i(model or config.FAL_T2I_MODEL, prompt, size))
+    if be == "openai":
+        from . import openai_image
+
+        return openai_image.generate(prompt, size=size, refs=safe_refs, quality=quality, background=background)
     if be == "cloudflare" and _use_cf():
         from . import cf_image
 
@@ -748,6 +774,7 @@ def generate_image(
     return _chat_image(prompt, safe_refs, size=size)
 
 
+@_logged_image("edit")
 def edit_image(
     prompt: str,
     src_path: str | Path,
@@ -768,6 +795,10 @@ def edit_image(
             selected_model,
             _fal_body_edit(selected_model, prompt, src, size, strength=strength),
         )
+    if be == "openai":
+        from . import openai_image
+
+        return openai_image.edit(prompt, src, size=size, mask_path=mask_path, quality=quality, background=background)
     if be == "cloudflare" and _use_cf():
         from . import cf_image
 

@@ -23,6 +23,27 @@ IMAGE_MODEL=gpt-image-2
 WORKSPACE_DIR=./workspace
 ```
 
+OpenAI GPT image backend (paints backgrounds and edits with `gpt-image-2.5-flare`):
+
+```bash
+IMAGE_BACKEND=openai
+OPENAI_IMAGE_KEY=<openai api key>
+OPENAI_IMAGE_MODEL=gpt-image-2.5-flare   # default: the cheapest GPT image model
+OPENAI_IMAGE_MODE=direct              # or "batch"
+# batch only: draws arriving within the window go out as ONE Batch API job
+# (about half the price; results can take up to OpenAI's 24 h window)
+OPENAI_BATCH_WINDOW_S=3
+OPENAI_BATCH_POLL_S=15
+OPENAI_BATCH_TIMEOUT_S=86400          # cancel the batch and fail the draws after this
+```
+
+Terminal logs: `./dev.sh` at the repo root runs both servers and prints each job
+step, stage, LLM call and image call with its duration. `LOG_LEVEL` (default
+`INFO`) sets the level; `LOG_ACCESS=all` also shows the UI's status-polling GETs.
+
+`IMAGE_QUALITY` (default `low`) sets the GPT image quality. In batch mode a
+generation waits until its batch is done, so the chat shows the result late.
+
 ## 2. Backend (port 8000)
 
 ```bash

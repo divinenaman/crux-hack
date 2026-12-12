@@ -1,27 +1,20 @@
-"""Layout judge + perfect loop — BEFORE any pixels are generated.
+"""Layout checks in code, before any pixels are generated.
 
-Det checks (code, instant): bounds · text-text overlap · piece-vs-text collision
-(text on its own CTA shape is legal) · copy fits its box · WCAG contrast of each
-font colour against the bg under it (field colour or shape fill) · logo clearspace.
-
-Vision check (spatial model on the layout proof): hierarchy, balance, alignment,
-brand feel.
-
-perfect_layout() runs the loop: judge → reasoning model adjusts the placement
-spec → re-render → re-judge. Cheap (no image gen) — the canvas is positioned,
-judged and perfected before the fill ever runs.
+Det checks (instant): bounds, text-text overlap, piece-vs-text collision (text on
+its own CTA shape is legal), copy fits its box, logo clearspace. `hard_failures`
+feeds the typesetting pass; `fix_collisions` asks the reasoning model to move
+pieces when glyphs still collide (no failure, no call).
 """
 from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 
 from .. import llm
 from ..brief.placements import bg_hex_for, contrast_ratio, overlaps
 from ..fidelity.typo import as_line_gap, as_weight, fit_text_block, resolve_font_path
 from .canvas import DEFAULT_TEXT_COLOR
-from ..models import Brief, CriticItem, CriticReport, Placement
+from ..models import Brief, CriticItem, Placement
 
 MIN_TEXT_PX = 12.0
 EDGE_MARGIN = 0.015
@@ -111,54 +104,6 @@ def _covers(outer: list[float], inner: list[float], frac: float = 0.85) -> bool:
     return inter >= frac * max(1e-9, iw * ih)
 
 
-VISION_SYSTEM = """You are a design director reviewing a LAYOUT PROOF: coloured fields = the planned background colour zones; pieces = exact text (in final font colours), brand elements and shapes that will sit on top of a generated background.
-Score the LAYOUT only (ignore the flat field colours — the real background will be richer).
-Reply ONLY JSON: {"items":[{"check":"hierarchy"|"balance"|"alignment"|"brand_feel"|"crowding", "pass": bool, "note": str, "fix_prompt": str}], "score": 0..100}
-- hierarchy: headline dominant, clear reading order.
-- balance: composition weight distributed, no dead or crammed corners.
-- alignment: text/shapes share sensible margins/axes.
-- brand_feel: the layout feels like the brand (colours, logo presence).
-- crowding: pieces breathe; nothing jams the edges or each other.
-fix_prompt = ONE precise instruction to move/resize a placement when pass=false."""
-
-
-def vision_check(proof_png: str, brief: Brief) -> CriticReport:
-    try:
-        raw = llm.chat_vision(
-            VISION_SYSTEM,
-            [
-                {"type": "text", "text": f"Concept: {brief.idea or brief.color_story}\nHeadline: {brief.copy.headline}"},
-                llm.img_part(proof_png, detail="high"),
-            ],
-            model="kimi-latest",
-            json_mode=True,
-            timeout=60.0,
-            attempts=1,
-        )
-        data = json.loads(re.sub(r"^```(?:json)?|```$", "", (raw or "").strip(), flags=re.M).strip() or "{}")
-    except Exception as e:
-        return CriticReport(score=50.0, items=[_item("vision", False, f"vision judge unavailable: {str(e)[:60]}")])
-    items = [
-        CriticItem(**{"check": str(i.get("check") or "vision"), "pass": bool(i.get("pass")), "note": str(i.get("note") or ""), "fix_prompt": str(i.get("fix_prompt") or "")})
-        for i in data.get("items", [])
-        if isinstance(i, dict)
-    ]
-    score = float(data.get("score") or (100.0 * sum(1 for i in items if i.pass_) / max(1, len(items))))
-    return CriticReport(score=max(0.0, min(100.0, score)), items=items)
-
-
-def judge_layout(proof_png: str, brief: Brief, with_vision: bool = True) -> CriticReport:
-    items = det_check(brief)
-    score = 100.0 * sum(1 for i in items if i.pass_) / max(1, len(items))
-    fixes = [i.fix_prompt for i in items if not i.pass_ and i.fix_prompt]
-    if with_vision:
-        v = vision_check(proof_png, brief)
-        items += v.items
-        score = 0.55 * score + 0.45 * v.score
-        fixes += [i.fix_prompt for i in v.items if not i.pass_ and i.fix_prompt]
-    return CriticReport(score=round(score, 1), items=items, fixes=fixes)
-
-
 ADJUST_SYSTEM = """You perfect a layout spec. The layout proof failed some checks.
 Adjust the spec so ALL checks pass while keeping the design intent (story, copy, colour story).
 Output ONLY JSON: {"placements": [...same schema...], "bg_fields": [...same schema...]}
@@ -168,51 +113,9 @@ Output ONLY JSON: {"placements": [...same schema...], "bg_fields": [...same sche
 - Prefer MOVING/RESIZING over redesigning. Keep exact copy strings and asset_ids."""
 
 
-def perfect_layout(brief: Brief, proof_png: str, brand_id: str, rounds: int = 2) -> tuple[Brief, list[CriticReport]]:
-    """Judge → adjust → re-render → re-judge. Returns the best brief + all reports."""
-    from .. import store
-    from .canvas import render_layout
-    from ..brief.placements import sanitize_fields, sanitize_placements, coordinate
-
-    reports: list[CriticReport] = []
-    best, best_score, best_report = brief, -1.0, None
-    current = brief
-    for rnd in range(max(1, rounds)):
-        render_layout(current, proof_png, brand_id=brand_id, mode="proof")
-        rep = judge_layout(proof_png, current)
-        reports.append(rep)
-        if rep.score > best_score:
-            best, best_score, best_report = current, rep.score, rep
-        if rep.score >= 90 or not rep.fixes:
-            break
-        if rnd == rounds - 1:
-            break
-        # reasoning model adjusts the spec against the exact failures
-        payload = {
-            "failures": [{"check": i.check, "note": i.note, "fix": i.fix_prompt} for i in rep.items if not i.pass_],
-            "copy": current.copy.model_dump(),
-            "placements": [p.model_dump() for p in current.placements],
-            "bg_fields": [f.model_dump() for f in current.bg_fields or []],
-        }
-        try:
-            raw = llm.chat_text(ADJUST_SYSTEM, json.dumps(payload, ensure_ascii=False), model="pro", json_mode=True, timeout=120.0, attempts=2)
-            data = json.loads(re.sub(r"^```(?:json)?|```$", "", (raw or "").strip(), flags=re.M).strip() or "{}")
-        except Exception:
-            data = {}
-        catalog = store.load_catalog(brand_id) if brand_id else []
-        ps, promoted_bg = sanitize_placements(data.get("placements") or [], current.copy, catalog)
-        fs = sanitize_fields((data.get("bg_fields") or []) + promoted_bg)
-        if not ps:
-            break
-        ps, _ = coordinate(ps, fs, catalog, store.load_grammar(brand_id))
-        current = current.model_copy(update={"placements": ps, "bg_fields": fs or current.bg_fields})
-    if best is not current:
-        render_layout(best, proof_png, brand_id=brand_id, mode="proof")
-    return best, reports
-
-
-# ── hard failures only: things that break the design, not designed rule-breaks ──
 COVER_LIMIT = 0.05  # a piece over more than this share of the lettering hides it
+GLYPH_LIMIT = 0.3  # ...or about half a letter (a share of a line-height square): a long headline still hides it
+ART_STACK = 0.4  # two art pieces sharing more than this share of the smaller one read as one blob
 CARD_PADDING = 0.015  # lettering needs this much room from its card's side edges
 
 
@@ -288,6 +191,12 @@ def _failures(brief: Brief) -> list[tuple[str, tuple[str, ...]]]:
                 continue
             if _cover(p.rect, lg.rect) > 0.02 or _cover(lg.rect, p.rect) > 0.02:
                 out.append((f"{p.kind} {p.role} sits on the logo", ()))
+    arts = [p for p in brief.placements if p.kind == "image" and "logo" not in p.role]
+    for i, a in enumerate(arts):
+        for b in arts[i + 1:]:
+            small = a if a.rect[2] * a.rect[3] <= b.rect[2] * b.rect[3] else b
+            if _cover(a.rect if small is b else b.rect, small.rect) > ART_STACK:
+                out.append((f"image {a.role} and image {b.role} are stacked on each other", ()))
     texts = [p for p in brief.placements if p.kind == "text" and (p.content or "").strip()]
     ink = {id(t): ink_rect(t, brief) for t in texts}
     for i, a in enumerate(texts):
@@ -307,7 +216,8 @@ def _failures(brief: Brief) -> list[tuple[str, tuple[str, ...]]]:
                     out.append((f"text {t.role} has no padding inside {p.role}", (t.role,)))
                 continue
             c = _cover(p.rect, ink[id(t)])
-            if c > COVER_LIMIT:
+            glyph = c * ink[id(t)][2] * ink[id(t)][3] / max(1e-9, ink[id(t)][3] ** 2)
+            if c > COVER_LIMIT or glyph > GLYPH_LIMIT:
                 out.append((f"{p.kind} {p.role} covers {c:.0%} of the {t.role} lettering", (t.role,)))
     for item in det_check(brief):
         if item.check == "text_fit" and not item.pass_:

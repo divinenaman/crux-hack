@@ -69,11 +69,10 @@ Each edit appends a draft (`edit-1 ← generated`) — click any draft to branch
 
 Every glyph and brand element is a **live layer** — the image model receives their
 reference pixels for coordination, but the final text and assets are composited
-from the live layers in code. Readability is enforced in code at
-three checkpoints: planned contrast (`coordinate`, ≥4.5:1 per field), a
-deterministic pre-fill judge (`judge_wireframe`), and a post-fill vision judge
-(`judge_readability`) whose remedies are palette-coordinated and tone-guarded
-(`bg_tone`) — synced back into the brief and re-composited.
+from the live layers in code. Readability is checked on the painted image by
+the review pass (`layout/refine.py`): a vision judge recolours a text's ink or a
+pill's fill from the brand palette, switches the logo's colourway, or moves
+pieces, up to two rounds.
 
 The image model may still echo details from its transparent reference in the
 background; the exact live text and assets are composited on top afterward. The

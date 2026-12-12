@@ -58,8 +58,19 @@ LLM_BASE = os.getenv("LLM_BASE", "https://grid.ai.juspay.net").rstrip("/")
 LLM_MODEL = os.getenv("LLM_MODEL", "open-fast")  # text + vision
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gemini-3.1-pro")  # via litellm chat (fallback)
 
-# Image backend: "fal" | "cloudflare" | "litellm"
+# Image backend: "fal" | "cloudflare" | "openai" | "litellm"
 IMAGE_BACKEND = os.getenv("IMAGE_BACKEND", "fal")
+
+# OpenAI GPT image (IMAGE_BACKEND=openai). gpt-image-2.5-flare is the cheapest.
+# OPENAI_IMAGE_MODE: "direct" (one Images API call per draw) or "batch" (draws
+# arriving within OPENAI_BATCH_WINDOW_S go out as one Batch API job: ~half the
+# price, but results can take up to OpenAI's 24 h completion window).
+OPENAI_IMAGE_MODEL = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.5-flare")
+OPENAI_IMAGE_BASE = os.getenv("OPENAI_IMAGE_BASE", "")
+OPENAI_IMAGE_MODE = os.getenv("OPENAI_IMAGE_MODE", "direct").strip().lower()
+OPENAI_BATCH_WINDOW_S = float(os.getenv("OPENAI_BATCH_WINDOW_S", "3"))
+OPENAI_BATCH_POLL_S = float(os.getenv("OPENAI_BATCH_POLL_S", "15"))
+OPENAI_BATCH_TIMEOUT_S = float(os.getenv("OPENAI_BATCH_TIMEOUT_S", "86400"))
 
 # fal.ai (queue API) — edit model paints the background from the wireframe
 FAL_KEY = os.getenv("FAL_KEY", "")
@@ -75,6 +86,17 @@ IMAGE_RES = os.getenv("IMAGE_RES", "1k").lower()
 # what the painter sees: FLUX-family models copy what they see (letters, boxes), so
 # they get a soft guide; models that respect a layout (gpt-image, Gemini) get it directly
 FILL_REFERENCE = os.getenv("FILL_REFERENCE", "fieldmap" if IMAGE_BACKEND in ("cloudflare", "fal") else "wireframe")
+
+
+def image_model_label() -> str:
+    """The model the configured image backend paints with (health, variant records)."""
+    return {
+        "fal": FAL_IMAGE_MODEL,
+        "cloudflare": CF_IMAGE_MODEL,
+        "openai": f"{OPENAI_IMAGE_MODEL} ({OPENAI_IMAGE_MODE})",
+    }.get(IMAGE_BACKEND, IMAGE_MODEL)
+
+
 _RES_SCALE = {"1k": 1.0, "2k": 1.5, "4k": 2.0}.get(IMAGE_RES, 1.0)
 
 def _res_scale() -> float:
@@ -155,7 +177,6 @@ MAX_ASSET_REFS = int(os.getenv("MAX_ASSET_REFS", "2"))
 ASSETS_PER_COMPOSITION = int(os.getenv("ASSETS_PER_COMPOSITION", "4"))  # fixed asset count per design
 MAX_JUDGE_ROUNDS = int(os.getenv("MAX_JUDGE_ROUNDS", "2"))
 IMAGE_QUALITY = os.getenv("IMAGE_QUALITY", "low")
-DEEP_PLAN = os.getenv("DEEP_PLAN", "0") == "1"  # 1 = thinking-model planning (slow, richer)
 VARIANTS = 4
 BRAND_FONT = os.getenv("BRAND_FONT", "Figtree")
 BRAND_FONT_FALLBACK = "system-ui, sans-serif"

@@ -79,3 +79,26 @@ def test_a_stroke_only_ring_through_the_lettering_fails():
     b = Brief(job_id="j", use_case="x", copy=CopyBlock(headline="t"), placements=[
         ring, Placement(kind="text", role="headline", rect=[0.1, 0.1, 0.8, 0.12], content="Fill your August", style={"color": "#111111"})])
     assert any("accent_ring" in f for f in judge.hard_failures(b))
+
+
+def test_art_covering_one_whole_letter_of_a_long_headline_fails():
+    from app.layout import judge as j
+    from app.models import Brief, CopyBlock, Placement
+
+    b = Brief(job_id="j", use_case="x", ratio="1:1", copy=CopyBlock(headline="January 1 vs February 1"), placements=[
+        Placement(kind="text", role="headline", rect=[0.08, 0.06, 0.84, 0.079], content="January 1 vs February 1",
+                  style={"color": "#58CC02", "align": "center", "size": 70, "weight": 800}),
+        Placement(kind="image", role="accent", asset_id="book", rect=[0.06, 0.063, 0.12, 0.114]),
+    ])
+    assert any("accent" in f and "headline" in f for f in j.hard_failures(b))
+
+
+def test_two_art_pieces_stacked_on_each_other_fail():
+    from app.layout import judge as j
+    from app.models import Brief, CopyBlock, Placement
+
+    b = Brief(job_id="j", use_case="x", ratio="1:1", copy=CopyBlock(headline="h"), placements=[
+        Placement(kind="image", role="book", asset_id="book", rect=[0.06, 0.6, 0.12, 0.114]),
+        Placement(kind="image", role="flame", asset_id="flame", rect=[0.073, 0.6, 0.094, 0.12]),
+    ])
+    assert any("book" in f and "flame" in f for f in j.hard_failures(b))

@@ -13,9 +13,10 @@ to plan and render the foreground **before** generating pixels.
 ```text
 Brief + brand kit
   → Ingest: assets, metadata, palette, typography, rules
-  → Plan: concept, exact copy, placements, contrast intent
+  → Plan: creative director LLM per variant: concept, copy, placements, scene prompt
   → Proof: transparent PNG of the foreground at final positions
   → Generate: background scene guided by the proof
+  → Review: vision judge fixes placement and readability (≤ 2 rounds)
   → Composite: exact text + brand assets + shapes over the generated scene
   → Package: editable manifest and canvas
   → Edit: change copy, geometry, assets, or background independently
@@ -44,12 +45,61 @@ flowchart LR
 | **Package** | Plan and image paths | JSON manifest with editable layer records | Layer types, content, bounds, styles and asset references |
 | **Edit** | Existing manifest and user instruction | Updated draft/manifest and preview | Supported text, image, shape and background operations are applied to their corresponding layers |
 
+### Plan (the creative director)
+
+One LLM call per variant, in parallel (`backend/app/brief/fastplan.py`). The
+director gets the user's request verbatim, today's date, the brand kit (palette,
+typography) and the pool of real brand assets, and has full creative freedom
+inside the brand and what the user asked for. Words meant for the viewer (a line
+the user wrote, offers, prices, codes, dates) go into the copy exactly; design
+instructions (colours, fonts, style) stay instructions. An occasion in the
+request (New Year, Diwali...) shows in the picture by default. Each variant gets a
+different nudge (an angle) so parallel calls spread out; there are no fixed
+composition templates and no rule-based fallback planner: an unusable answer is
+asked again, then the variant is dropped.
+
+The only fixed rules are the ones the machinery needs: fractional rects, real
+asset ids, no text-text overlap, and no lettering in the painted scene.
+
+### Mechanical checks (code)
+
+- Typesetting (`layout/system.py`): the planner's position, size and weight are
+  kept; text is fitted to its box (never under a phone-readable floor), kept in
+  the 6% safe area, stacked without overlap; a CTA pill hugs its label; a raster
+  is never blown up past its pixels.
+- Collisions (`layout/judge.py`): text over text, art over lettering (even one
+  letter of a long headline), art stacked on art, anything on the logo. When one
+  is left the reasoning model moves pieces (`fix_collisions`).
+- Logo colourway (`compose/backing.py`): the logo takes the sibling (green,
+  white...) that contrasts with the pixels painted under it.
+
+No code recolours text or paints scrims, cards or glows: readability is the
+review's job.
+
+### Review (placement and readability)
+
+After the background is painted (both trajectories), a vision judge compares the
+render with the creative plan and the asset sheet, and fixes it, up to
+`MAX_JUDGE_ROUNDS` (default 2) times (`backend/app/layout/refine.py`): move,
+resize or drop art; move copy blocks (copy far apart is reviewed as separate
+blocks; copy is locked in layout-first designs); recolour a text's ink or a
+pill's fill (preferring the brand palette); switch the logo's colourway.
+The **Auto-fix placement** button on a chat card runs one more pass on that draft
+(`POST /api/brands/{brand}/jobs/{job}/autofix` with `{parent, chat_id}`); the
+result is a new child draft, and a repeat run is told which fixes did not fit.
+
 ### Current image-model path
 
 - **Configured default for new Fal image edits:** `fal-ai/bytedance/seedream/v5/lite/edit`
 - **Configured Fal text-to-image fallback:** `fal-ai/bytedance/seedream/v5/lite/text-to-image`
 - **Backend selector:** `IMAGE_BACKEND=fal`
 - Model routes can be overridden with `FAL_IMAGE_MODEL` and `FAL_T2I_MODEL`.
+- `IMAGE_BACKEND=openai` paints with `OPENAI_IMAGE_MODEL` (default `gpt-image-2.5-flare`);
+  `OPENAI_IMAGE_MODE=direct|batch` picks direct Images API calls or one Batch API
+  job per group of parallel draws (see SETUP.md). A transparent wireframe is
+  flattened onto white before it is sent (its holes hide black pixels, which the
+  model would paint back as a dark smudge). No mask is sent: the prompt says the
+  blank canvas is empty and asks for a full-bleed scene behind the pieces.
 
 The model is responsible for the background, not exact copy composition. For an
 edit, Crux sends the transparent proof as the visual reference and asks for a

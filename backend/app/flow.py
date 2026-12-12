@@ -1,14 +1,13 @@
 from pathlib import Path
+import logging
 import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import config, edits, llm, store
-from .brief.cohorts import plan_cohorts
+from . import config, llm, store
 from .brief.contact import build_contact_sheet
-from .brief.fastplan import plan_cohorts_fast, plan_cohorts_llm
-from .brief.placements import placements_from_zones
+from .brief.fastplan import plan_cohorts_llm
 from .compose.fill import fill_background
 from .fidelity.manifest import build_manifest
 from .layout.canvas import render_composite, render_layout
@@ -24,7 +23,11 @@ def _flock(key: str) -> threading.Lock:
         return _fin_locks.setdefault(key, threading.Lock())
 
 
+log = logging.getLogger("crux.job")
+
+
 def _log(job: Job, msg: str):
+    log.info("[%s] %s", job.id, msg)
     with _lock:
         job.log.append(msg)
 
@@ -82,9 +85,6 @@ def _cohort_to_brief(job: Job, c: Cohort) -> Brief:
         palette=c.palette,
         focal=c.focal,
     )
-    if not brief.placements and brief.zones:
-        pl, fl = placements_from_zones(brief.zones, brief.copy)
-        brief = brief.model_copy(update={"placements": pl, "bg_fields": fl or brief.bg_fields})
     return brief
 
 
@@ -104,13 +104,14 @@ def create_job(brand_id: str, use_case: str, ratio: str = "1:1", n_variants: int
 
 
 def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) -> Job:
-    """Layout-first pipeline, per variant (in parallel):
+    """Per variant (in parallel):
 
-        plan → wireframe (pieces positioned on a blank canvas)
-             → background fill (image model paints the whole scene from the
-               wireframe as reference, leaving clean colour fields under pieces)
-             → composite (bg at the bottom, real pieces on top in code)
-             → winner manifest (bg raster + live layers — separation by construction)
+        plan (creative director LLM: request verbatim + brand kit + real assets)
+          → layout-first: typeset → wireframe → painter paints the scene from it
+          → background-first: painter paints the scene → vision places the pieces
+        → logo colourway → review (placement + readability, MAX_JUDGE_ROUNDS)
+        → composite (painting at the bottom, real pieces on top, in code)
+        → winner manifest (bg raster + live layers)
     """
     bid = brand_id
     if not bid:
@@ -138,31 +139,23 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
     n_var = max(1, min(6, job.n_variants or 4))
 
     t0 = time.time()
-    _log(job, f"designing {n_var} layout concepts (placements + colour-control fields), folder='{job.folder or 'all'}'")
+    _log(job, f"designing {n_var} concepts, folder='{job.folder or 'all'}'")
     _trail(job, "brief", f"designing {n_var} distinct concepts")
+    # ── the creative director: one LLM call per variant, the request verbatim,
+    #    full freedom inside the brand and what the user asked for ──
     cohorts: list[Cohort] = []
-    if config.DEEP_PLAN:
-        cohorts = plan_cohorts(bid, job.use_case, grammar, n=n_var, folder=job.folder)
-    else:
+    for attempt in range(2):
         try:
             cohorts = plan_cohorts_llm(bid, job.use_case, grammar, n=n_var, folder=job.folder,
                                        trajectories=config.TRAJECTORIES)
         except Exception as e:
-            _log(job, f"LLM design planning failed ({str(e)[:80]}) — local fallback")
-        if not cohorts:
-            cohorts = plan_cohorts_fast(bid, job.use_case, grammar, n=n_var, folder=job.folder)
-        if not cohorts:
-            _log(job, "local planner found no usable assets — falling back to thinking model")
-            cohorts = plan_cohorts(bid, job.use_case, grammar, n=n_var, folder=job.folder)
-    # deep-planner cohorts carry zones only — bridge to placements
-    fixed: list[Cohort] = []
-    for c in cohorts:
-        if not c.placements and c.zones:
-            pl, fl = placements_from_zones(c.zones, c.copy)
-            c = c.model_copy(update={"placements": pl, "bg_fields": fl or c.bg_fields})
-        if c.placements:
-            fixed.append(c)
-    cohorts = fixed
+            _log(job, f"design planning failed ({str(e)[:80]})")
+        if cohorts:
+            break
+        _log(job, "no usable concept — asking the creative director again")
+    cohorts = [c for c in cohorts if c.placements]
+    if not cohorts:
+        raise RuntimeError("the planner returned no usable concept (no brand elements, or the model is unavailable)")
     _log(job, f"planned {len(cohorts)} layout cohorts in {time.time() - t0:.2f}s")
     _trail(
         job,
@@ -173,6 +166,7 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
 
     def _stage(vid: str, text: str) -> None:
         """What this variant is doing right now (the chat card shows it)."""
+        log.info("[%s] %s", vid, text)
         try:
             (jdir / f"{vid}_stage.txt").write_text(text)
         except OSError as e:
@@ -230,7 +224,7 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
                 _stage(vid, "art director placing the design on the painting")
                 placed, how = None, "calm-area search"
                 try:
-                    placed = onbg.vision_place(str(bg), brief, store.load_catalog(bid))
+                    placed = onbg.vision_place(str(bg), brief, store.load_catalog(bid), sheet=str(contact))
                     how = "vision art director" if placed else how
                 except Exception as e:  # the calm-area search still places it
                     _log(job, f"{vid}: vision layout skipped ({str(e)[:60]})")
@@ -259,11 +253,6 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
 
         # ── WIREFRAME: the pieces, positioned on a plain canvas ──
         proof = jdir / f"{vid}_layout.png"
-        # ── readability judgement of the wireframe (before fill) — flag pieces
-        #    that won't read; remedy = text colour or background field colour ──
-        for n in edits.judge_wireframe(brief, palette=(grammar.palette if grammar else None)):
-            _log(job, f"{vid}: {n}")
-
         _log(job, f"{vid}: wireframe — {len(brief.placements)} pieces on the blank canvas")
         render_layout(brief, proof, brand_id=bid, mode="proof")
         _trail(
@@ -276,18 +265,13 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
         )
 
         # ── FILL: the image model paints the whole background from the wireframe ──
-        _log(job, f"{vid}: painting background from wireframe — bg_story: {(brief.bg_story or '')[:60]}")
+        if not painted:
+            _log(job, f"{vid}: painting background from wireframe — bg_story: {(brief.bg_story or '')[:60]}")
         def capture_fill_request(prompt: str, reference: str) -> None:
             variant.fill_prompt = prompt
             variant.ref_image = reference
             variant.layout_image = reference
-            variant.fill_model = (
-                config.FAL_IMAGE_MODEL
-                if config.IMAGE_BACKEND == "fal"
-                else config.CF_IMAGE_MODEL
-                if config.IMAGE_BACKEND == "cloudflare"
-                else config.IMAGE_MODEL
-            )
+            variant.fill_model = config.image_model_label()
 
         if not painted:
             _stage(vid, "painting the background around the layout")
@@ -316,59 +300,38 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
                 d.rectangle([x, y, x + w, y + h], fill=_field_fill(f))
             im.save(bg)
 
-        # ── readability on the painted pixels, in code: palette ink, else a card ──
-        _stage(vid, "blending: logo colour, art contrast, text backing")
+        # ── the logo in the colourway that reads on the painting (a brand rule) ──
         try:
-            from .compose.backing import back_unreadable_text, fit_logo_colorway
+            from .compose.backing import fit_logo_colorway
 
             swaps = fit_logo_colorway(str(bg), brief, store.load_catalog(bid))
             for n in swaps:
                 _log(job, f"{vid}: {n}")
             if swaps:  # redraw the selected-assets sheet with the colourway that ships
                 build_contact_sheet(bid, brief, jdir / f"{vid}_contact.png")
-            from .compose.backing import separate_art
-
-            for n in separate_art(bid, str(bg), brief, store.load_catalog(bid)):
-                _log(job, f"{vid}: {n}")
-            for n in back_unreadable_text(str(bg), brief, grammar.palette if grammar else None):
-                _log(job, f"{vid}: {n}")
         except Exception as e:  # measurement must never sink the variant
-            _log(job, f"{vid}: readability backing skipped ({str(e)[:60]})")
+            _log(job, f"{vid}: logo colourway check skipped ({str(e)[:60]})")
+
+        # ── review on the painting (both trajectories): a vision judge compares
+        #    the render with the plan and fixes placement and readability (move,
+        #    resize, drop, text colour, pill fill), up to MAX_JUDGE_ROUNDS times ──
+        _stage(vid, "art director reviewing placement and readability")
+        try:
+            from .layout.refine import refine
+
+            for n in refine(
+                str(bg), brief, store.load_catalog(bid), jdir, vid, brief.trajectory or "layout",
+                render=lambda b, br, out: render_composite(b, br, out, brand_id=bid),
+                sheet=str(contact),
+            ):
+                _log(job, f"{vid}: {n}")
+        except Exception as e:  # the placement as it stands is still usable
+            _log(job, f"{vid}: placement review skipped ({str(e)[:60]})")
 
         # ── composite: generated image at the bottom, real pieces on top ──
         img = jdir / f"{vid}_design.png"
-        _stage(vid, "composing and checking readability")
+        _stage(vid, "composing")
         render_composite(str(bg), brief, img, brand_id=bid)
-        # ── post-fill readability: the fill model may miss field colours — the
-        #    vision judge looks at the REAL composite and applies the smallest
-        #    ink/container remedy (background targets flip piece ink — there is
-        #    no second fill in the generation flow) ──
-        try:
-            mdict = build_manifest(bid, job.id, vid, str(bg), brief).model_dump()
-            palette_hex = [p.get("hex") for p in (grammar.palette or []) if p.get("hex")]
-            flags = edits.judge_readability(str(img), mdict, allow_bg=False, palette=palette_hex)
-            if flags:
-                mdict, notes, _ = edits.apply_readability(mdict, flags)
-                by_role = {p.role: p for p in brief.placements}
-                for l in mdict.get("layers", []):
-                    p = by_role.get(l.get("role") or "")
-                    if not p:
-                        continue
-                    st = dict(p.style or {})
-                    lst = l.get("style") or {}
-                    if l.get("type") == "text" and lst.get("color"):
-                        st["color"] = lst["color"]
-                    elif l.get("type") == "shape":
-                        if lst.get("fill"):
-                            st["fill"] = lst["fill"]
-                        if lst.get("stroke") is not None:
-                            st["stroke"] = lst["stroke"]
-                    p.style = st
-                for n in notes:
-                    _log(job, f"{vid}: {n}")
-                render_composite(str(bg), brief, img, brand_id=bid)
-        except Exception as e:
-            _log(job, f"{vid}: readability judge skipped ({str(e)[:60]})")
         variant.image = str(img)
         variant.history = [str(bg)]
         _trail(

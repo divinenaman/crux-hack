@@ -141,3 +141,10 @@ def test_a_finished_edit_posts_the_refined_design(ws):
     chat.watch_edit("duo", c["id"], "job_9", 0)
     m = chat.load_chat("duo", c["id"])["messages"][-1]
     assert m["step"] == "Refined" and m["text"] == "bigger headline" and m["editor"].endswith("/e/edit-1")
+
+
+def test_the_chat_agent_knows_todays_date_and_leaves_the_brand_kit_to_the_designer():
+    from app import chat
+
+    assert "Today is {today}" in chat.SYSTEM and "word for word" in chat.SYSTEM
+    assert "do not restate the brand kit" in chat.SYSTEM

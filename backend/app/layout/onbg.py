@@ -221,7 +221,7 @@ def _describe(uid: str, unit: list[Placement], catalog: dict) -> dict:
 
     x, y, w, h = _bounds(unit)
     d = {"id": uid, "w": round(w, 3), "h": round(h, 3), "planned_x": round(x, 3), "planned_y": round(y, 3)}
-    if uid == "copy":
+    if uid.startswith("copy"):
         head = next((p for p in unit if p.kind == "text"), None)
         ink = str((head.style or {}).get("color") or "#111111") if head else "#111111"
         try:
@@ -241,7 +241,9 @@ def _describe(uid: str, unit: list[Placement], catalog: dict) -> dict:
     return d
 
 
-def vision_place(bg_path: str, brief: Brief, catalog: list | None = None) -> list[Placement] | None:
+def vision_place(
+    bg_path: str, brief: Brief, catalog: list | None = None, sheet: str | None = None
+) -> list[Placement] | None:
     """Ask the vision model to place the units on the painting. None when the
     answer is unusable (no copy position): the caller falls back to `place`."""
     import json
@@ -254,11 +256,14 @@ def vision_place(bg_path: str, brief: Brief, catalog: list | None = None) -> lis
         return None
     cat = {a.id: a for a in (catalog or [])}
     desc = [_describe(uid, u, cat) for uid, u in units.items()]
-    plan = f"The creative plan for this image (follow its intent): {brief.image_plan}\n" if brief.image_plan else ""
-    if brief.focal:
-        plan += f"Focal point: {brief.focal}\n"
-    parts = [{"type": "text", "text": f"{plan}Canvas ratio {brief.ratio}. Units:\n{json.dumps(desc)}"},
+    from pathlib import Path
+
+    from .refine import plan_context
+
+    parts = [{"type": "text", "text": f"The creative plan:\n{plan_context(brief)}\nUnits:\n{json.dumps(desc)}"},
              llm.img_part(_gridded(bg_path))]
+    if sheet and Path(sheet).exists():
+        parts += [{"type": "text", "text": "The brand assets these units show:"}, llm.img_part(sheet)]
     raw = llm.chat_vision(VISION_SYSTEM, parts, json_mode=True, attempts=2)
     blob = raw[raw.find("{"): raw.rfind("}") + 1]
     answer = {u.get("id"): u for u in (json.loads(blob).get("units") or []) if isinstance(u, dict)}

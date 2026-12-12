@@ -1,13 +1,12 @@
 """Design-system pass: turns a free-form plan into a designed layout.
 
-Planners (LLMs) decide WHAT goes on the canvas, roughly where and how important
-it is. A designer then sets it on a system; this module is that designer:
+The planner (an LLM) owns the design: what goes where, how big, which colours,
+the hierarchy. This pass only does the mechanical typesetting a model cannot do
+in fractions, and never overrides a creative choice:
 
 - safe margins: nothing readable or the logo touches the canvas edge;
-- a 12-column grid: text and cards start and end on column edges;
-- shared edges: blocks that almost align, align exactly;
-- a modular type scale: one size per role, a clear hierarchy (headline at
-  least 2x body), sizes snapped to the scale instead of 'whatever fits';
+- type that fits: the planner's size per role when given, else the size that
+  fits its box, never under a phone-readable floor;
 - vertical rhythm: a copy block is stacked with consistent gaps, no overlaps,
   boxes hug their text;
 - containers: text sits inside its card with an inset; a CTA pill hugs its
@@ -25,49 +24,27 @@ from ..models import Brief, Placement
 from .canvas import _font_path, canvas_size
 
 MARGIN = 0.06  # safe area on every side
-COLS, GUTTER = 12, 0.02
+GUTTER = 0.02  # space between an icon and the text beside it
 CARD_INSET = 0.03
 PILL_PAD_X, PILL_PAD_Y = 0.035, 0.016
 GAP = 0.014  # rhythm unit between stacked blocks
 STACK_BREAK = 0.12  # blocks further apart than this are separate groups
 COPY_BREAK = 0.3  # ...except the copy itself (headline/sub/body/cta): one block unless far apart
 COPY_ROLES = {"headline", "sub", "body", "cta"}
-SCALE = 1.25  # major-third type scale
 MIN_PX = 14
-GROW = 1.25  # a text may grow to this much of its planned box height for the hierarchy
+STEP_DOWN = 0.88  # one step smaller type, to clear a collision
 # typographic characters fonts often lack -> plain equivalents (else they draw as boxes)
 GLYPH_FALLBACK = {"\u2011": "-", "\u2010": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-",
                   "\u00a0": " ", "\u2009": " ", "\u202f": " ", "\u200b": "", "\u2018": "'", "\u2019": "'",
                   "\u201c": '"', "\u201d": '"', "\u2026": "...", "\u00d7": "x"}
 MIN_FRAC = 0.022  # reading copy at least this share of the short side (~22 px on 1024): readable on a phone
-WEIGHT_FLOOR = {"headline": 700, "stat": 700, "cta": 600, "sub": 500, "stat_label": 500, "body": 400, "source": 400}
 MAX_UPSCALE = 1.25  # a raster element may be drawn at most this much larger than its pixels
 
-# importance levels; a higher level must be clearly larger than a lower one
-LEVEL = {"headline": 5, "stat": 4, "sub": 3, "cta": 3, "stat_label": 2, "body": 1, "source": 0}
 GAP_AFTER = {"headline": 1.4, "stat": 0.6, "sub": 2.0, "stat_label": 1.5, "body": 2.0}
 
 
 def _base(role: str) -> str:
     return role.replace("text_", "")
-
-
-# ── grid ───────────────────────────────────────────────────────────────────
-def _cols() -> tuple[list[float], list[float]]:
-    cw = (1 - 2 * MARGIN - (COLS - 1) * GUTTER) / COLS
-    starts = [MARGIN + i * (cw + GUTTER) for i in range(COLS)]
-    return starts, [s + cw for s in starts]
-
-
-def _snap(v: float, edges: list[float]) -> float:
-    return min(edges, key=lambda e: abs(e - v))
-
-
-def _snap_x(x0: float, x1: float) -> tuple[float, float]:
-    starts, ends = _cols()
-    a = _snap(max(MARGIN, x0), starts)
-    b = _snap(min(1 - MARGIN, x1), [e for e in ends if e > a] or [ends[-1]])
-    return a, b
 
 
 def _inside(inner: list[float], outer: list[float], frac: float = 0.6) -> bool:
@@ -96,86 +73,18 @@ def _ink_w(brief: Brief, p: Placement, fit: dict) -> float:
     return max(f.getlength(ln) for ln in (fit["lines"] or [p.content]))
 
 
-def _steps(S: int) -> list[int]:
-    out, v = [], S * 0.012
-    while v < S * 0.45:
-        out.append(int(round(v)))
-        v *= SCALE
-    return out
-
-
-def _snap_down(px: float, steps: list[int]) -> int:
-    below = [s for s in steps if s <= px]
-    return below[-1] if below else steps[0]
-
-
-def _snap_up(px: float, steps: list[int]) -> int:
-    above = [s for s in steps if s >= px]
-    return above[0] if above else steps[-1]
-
-
-def _height_cap(brief: Brief, p: Placement, W: int, H: int) -> int:
-    """Largest size whose wrapped block stays within GROW of the planned box
-    height: the planner allotted that space; growing past it lands on other pieces."""
-    tall = p.model_copy(update={"rect": [p.rect[0], p.rect[1], p.rect[2], p.rect[3] * GROW]})
-    return int(_fit(brief, tall, W, H)["size"])
-
-
-def _word_cap(brief: Brief, p: Placement, W: int) -> int:
-    """Largest size at which the longest word still fits the box width."""
-    st = p.style or {}
-    word = max((p.content or "x").split(), key=len)
-    lo, hi = MIN_PX, 600
-    while lo < hi:
-        mid = (lo + hi + 1) // 2
-        f = load_font(_font_path(brief, st), mid, as_weight(st.get("weight")))
-        if f.getlength(word) <= p.rect[2] * W:
-            lo = mid
-        else:
-            hi = mid - 1
-    return lo
-
-
-# (higher role, lower role, minimum ratio) — what makes a hierarchy read
-HIERARCHY = [
-    ("sub", "body", 1.2),
-    ("stat", "stat_label", 1.6),
-    ("headline", "stat_label", 1.6),
-    ("headline", "sub", 1.5),
-    ("headline", "body", 2.0),
-]
-
-
 def _type_sizes(brief: Brief, texts: list[Placement], W: int, H: int) -> dict[str, int]:
+    """One size per role: the planner's size when it set one (its intent, kept
+    exactly so passes never drift), else the size that fits the planned box;
+    never under the phone-readable floor. No scale snapping, no forced hierarchy:
+    the hierarchy is the planner's call."""
     S = min(W, H)
-    steps = _steps(S)
     floor = max(MIN_PX, round(S * MIN_FRAC))
-    fitted: dict[str, float] = {}
-    given: dict[str, int] = {}
-    cap: dict[str, int] = {}
+    size: dict[str, int] = {}
     for p in texts:
         r = _base(p.role)
-        # a size already set (by an earlier pass, or the planner) is the intent and
-        # is kept exactly: re-fitting a box tightened to its text, or re-snapping a
-        # capped size, would drift the type on every pass
-        g = as_int((p.style or {}).get("size"), 0)
-        if g:
-            given[r] = min(given.get(r, 10**6), g)
-        else:
-            fitted[r] = min(fitted.get(r, 1e9), _fit(brief, p, W, H)["size"])
-        cap[r] = min(cap.get(r, 10**6), _word_cap(brief, p, W), _height_cap(brief, p, W, H))
-    size = {r: max(floor if r != "source" else MIN_PX, _snap_down(v, steps)) for r, v in fitted.items()}
-    for r, g in given.items():
-        size[r] = max(floor if r != "source" else MIN_PX, min(g, size.get(r, g)))
-    # hierarchy: grow the higher role when its words still fit, else shrink the
-    # lower one (never under the phone-readable floor)
-    for _ in range(2):
-        for hi, lo, k in HIERARCHY:
-            if hi not in size or lo not in size or size[hi] >= k * size[lo]:
-                continue
-            size[hi] = max(size[hi], min(cap.get(hi, size[hi]), _snap_up(k * size[lo], steps)))
-            if size[hi] < k * size[lo]:
-                size[lo] = max(floor, _snap_down(size[hi] / k, steps))
+        v = as_int((p.style or {}).get("size"), 0) or int(_fit(brief, p, W, H)["size"])
+        size[r] = min(size.get(r, 10**6), max(floor if r != "source" else MIN_PX, v))
     return size
 
 
@@ -248,6 +157,8 @@ def apply(brief: Brief, brand_id: str = "") -> Brief:
     best_n = _failure_score(judge.hard_failures(best))
     for _ in range(MAX_STEPDOWN):
         roles = {_base(r) for r in judge.failing_text_roles(best)}
+        if roles & COPY_ROLES:  # a stacked block: the pieces above push it down, so the block steps down together
+            roles |= {_base(p.role) for p in best.placements if p.kind == "text"} & COPY_ROLES
         movable = {r for r in roles if shrink.get(r, 0) < MAX_STEPDOWN}
         if not movable or best_n == 0:
             break
@@ -362,18 +273,17 @@ def _apply_once(brief: Brief, brand_id: str, shrink: dict[str, int]) -> Brief:
                 break
     holders = {id(s) for s in container.values()}
 
-    # 1. containers onto the grid (pills hug their label later)
+    # 1. containers inside the safe area (pills hug their label later)
     for s in shapes:
         if id(s) not in holders or _is_pill(s):
             continue
-        x0, x1 = _snap_x(s.rect[0], s.rect[0] + s.rect[2])
-        s.rect = [x0, max(MARGIN, s.rect[1]), x1 - x0, s.rect[3]]
+        s.rect = [s.rect[0], max(MARGIN, s.rect[1]), s.rect[2], s.rect[3]]
 
-    # 2. horizontal: free text on the grid with shared edges; contained text inset
+    # 2. free text inside the safe area, where the planner put it; contained text inset
     free = [t for t in texts if id(t) not in container]
-    _share_edges(free)  # on the planned positions, before snapping splits near-equal edges
     for t in free:
-        x0, x1 = _snap_x(t.rect[0], t.rect[0] + t.rect[2])
+        x0 = min(max(MARGIN, t.rect[0]), 1 - MARGIN - 0.05)
+        x1 = min(1 - MARGIN, max(x0 + 0.05, t.rect[0] + t.rect[2]))
         t.rect = [x0, t.rect[1], x1 - x0, t.rect[3]]
     icon_w = _icon_slots(ps, shapes)
     for t in texts:
@@ -386,19 +296,13 @@ def _apply_once(brief: Brief, brand_id: str, shrink: dict[str, int]) -> Brief:
     for t in texts:
         t.content = _drawable(t.content, _font_path(brief, t.style or {}))
 
-    # 3. type: display weight floors, then one size per role with a clear hierarchy
-    for t in texts:
-        st = t.style or {}
-        floor = WEIGHT_FLOOR.get(_base(t.role), 400)
-        if as_weight(st.get("weight")) < floor:
-            t.style = {**st, "weight": floor}
+    # 3. type: one size per role that fits its box
     sizes = _type_sizes(brief, texts, W, H)
-    steps = _steps(min(W, H))
     floor = max(MIN_PX, round(min(W, H) * MIN_FRAC))
     for r, n in shrink.items():
         if r in sizes:
             for _ in range(n):
-                sizes[r] = max(floor if r != "source" else MIN_PX, _snap_down(sizes[r] - 1, steps))
+                sizes[r] = max(floor if r != "source" else MIN_PX, int(sizes[r] * STEP_DOWN))
     fits = {}
     for t in texts:
         t.style = {**(t.style or {}), "size": sizes[_base(t.role)]}
@@ -489,21 +393,6 @@ def _is_pill(s: Placement | None) -> bool:
         return False
     st = s.style or {}
     return st.get("shape") == "pill" or s.role.endswith("_pill") or "cta" in s.role
-
-
-def _share_edges(items: list[Placement], tol: float = 0.05) -> None:
-    lefts = sorted((t for t in items if (t.style or {}).get("align", "left") == "left"), key=lambda t: t.rect[0])
-    group: list[Placement] = []
-    for t in lefts + [None]:
-        if t is not None and group and t.rect[0] - group[0].rect[0] <= tol:
-            group.append(t)
-            continue
-        if len(group) > 1:
-            edge = min(g.rect[0] for g in group)
-            for g in group:
-                right = g.rect[0] + g.rect[2]
-                g.rect = [edge, g.rect[1], right - edge, g.rect[3]]
-        group = [t] if t is not None else []
 
 
 def _unit_rect(u: tuple[Placement, Placement | None]) -> list[float]:
