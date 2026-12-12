@@ -167,8 +167,16 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
         notes=[f"{c.name} [{c.angle}]: {len(c.placements)} pieces · {c.color_story[:40]}" for c in cohorts],
     )
 
+    def _stage(vid: str, text: str) -> None:
+        """What this variant is doing right now (the chat card shows it)."""
+        try:
+            (jdir / f"{vid}_stage.txt").write_text(text)
+        except OSError as e:
+            _log(job, f"{vid}: stage note skipped ({e})")
+
     def run_variant(i: int, cohort: Cohort) -> Variant:
         vid = f"{job.id}_v{i+1}"
+        _stage(vid, "choosing brand assets")
         variant = Variant(id=vid, prompt=f"{cohort.angle} | {cohort.name}", trajectory=cohort.trajectory)
         brief = _cohort_to_brief(job, cohort)
         variant.brief = brief
@@ -202,18 +210,27 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
                 from .compose.fill import _size_str
                 from .layout import onbg
 
-                prompt = scene_prompt(brief, grammar, brand_id=brand_id)
+                prompt = scene_prompt(brief, grammar, brand_id=bid)
+                _stage(vid, "painting the scene")
                 bg.write_bytes(llm.generate_image(prompt, size=_size_str(brief.ratio)))
-                brief.placements = onbg.place(str(bg), brief)
                 variant.fill_prompt, variant.ref_image = prompt, ""
                 painted = True
-                _log(job, f"{vid}: background-first — scene painted ({brief.trend or 'no trend'}), layout set on its calm areas")
+                _stage(vid, "art director placing the design on the painting")
+                placed, how = None, "calm-area search"
+                try:
+                    placed = onbg.vision_place(str(bg), brief, store.load_catalog(bid))
+                    how = "vision art director" if placed else how
+                except Exception as e:  # the calm-area search still places it
+                    _log(job, f"{vid}: vision layout skipped ({str(e)[:60]})")
+                brief.placements = placed or onbg.place(str(bg), brief)
+                _log(job, f"{vid}: background-first — scene painted ({brief.trend or 'no trend'}), layout set on it by the {how}")
             except Exception as e:  # fall back to the layout-first way for this variant
                 _log(job, f"{vid}: background-first failed ({str(e)[:80]}) — layout-first instead")
                 brief.trajectory = variant.trajectory = "layout"
 
         # ── design system (grid, margins, type scale, rhythm, honest sizes), then
         #    hard failures (hidden or overlapping text) fixed, then the system again ──
+        _stage(vid, "design system: grid, type scale, spacing")
         try:
             from .layout import system
             from .layout.judge import fix_collisions
@@ -260,6 +277,8 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
                 else config.IMAGE_MODEL
             )
 
+        if not painted:
+            _stage(vid, "painting the background around the layout")
         try:
             if painted:
                 raise _AlreadyPainted
@@ -286,6 +305,7 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
             im.save(bg)
 
         # ── readability on the painted pixels, in code: palette ink, else a card ──
+        _stage(vid, "blending: logo colour, art contrast, text backing")
         try:
             from .compose.backing import back_unreadable_text, fit_logo_colorway
 
@@ -305,6 +325,7 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
 
         # ── composite: generated image at the bottom, real pieces on top ──
         img = jdir / f"{vid}_design.png"
+        _stage(vid, "composing and checking readability")
         render_composite(str(bg), brief, img, brand_id=bid)
         # ── post-fill readability: the fill model may miss field colours — the
         #    vision judge looks at the REAL composite and applies the smallest

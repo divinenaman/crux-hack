@@ -11,6 +11,10 @@ calm areas are:
   the copy block;
 - the logo is left to the design-system pass (a free corner).
 
+`vision_place` is the first choice: a vision model looks at the painting and
+places the units (copy, each art piece, logo) like an art director; answers
+that are missing or clash fall back to the calm-area search per unit.
+
 Sizes are kept: the design-system pass sets type and spacing afterwards.
 """
 from __future__ import annotations
@@ -105,8 +109,8 @@ def _holds(shape: Placement, p: Placement) -> bool:
     return inter >= 0.6 * max(1e-9, w * h)
 
 
-def place(bg_path: str, brief: Brief) -> list[Placement]:
-    busy = busyness(bg_path)
+def place_prep(brief: Brief) -> list[Placement]:
+    """A copy of the placements without planned backdrops (the painting is the backdrop)."""
     ps = [p.model_copy(deep=True) for p in brief.placements]
     # the painting replaces planned backdrops: a shape holding neither copy nor
     # art (a band, a colour block) would only cover the scene's subject
@@ -122,7 +126,12 @@ def place(bg_path: str, brief: Brief) -> list[Placement]:
         # a badge around art stays; a card many times the art's size is a backdrop
         return bool(art) and s.rect[2] * s.rect[3] <= BADGE_RATIO * sum(a.rect[2] * a.rect[3] for a in art)
 
-    ps = [p for p in ps if keep(p)]
+    return [p for p in ps if keep(p)]
+
+
+def place(bg_path: str, brief: Brief) -> list[Placement]:
+    busy = busyness(bg_path)
+    ps = place_prep(brief)
     texts = [p.rect for p in ps if p.kind == "text"]
     copy = [p for p in ps if _is_copy(p, texts)]
     taken: list[list[float]] = []
@@ -145,4 +154,132 @@ def place(bg_path: str, brief: Brief) -> list[Placement]:
             for q in unit:  # a card holding art travels with it
                 q.rect = [q.rect[0] + nx - x, q.rect[1] + ny - y, q.rect[2], q.rect[3]]
             taken.append([nx, ny, w, h])
+    return ps
+
+
+# ── vision placement: an art director looks at the painting ──────────────────
+
+VISION_SYSTEM = """You are a senior art director. You get a finished background illustration for a social
+post (a faint grid marks positions: 0.0 is the left/top edge, 1.0 the right/bottom edge) and the design
+units that will be laid on top of it. Place every unit ON this painting like a designer would:
+
+- copy: the text block. Put it on the calmest, most even-toned area whose tone contrasts with its ink
+  (dark ink on a light area, light ink on a dark area). Never over a face, a person, the focal subject
+  or busy detail.
+- art: brand illustrations. Put each where it belongs in the scene - on a surface, beside the subject,
+  in open sky - near its painted stage if one is given. Never over a face or the copy. Never on an area
+  of the same colour as the art, or it merges.
+- logo: a corner area that is plain and contrasts with the logo's colour; never touching a painted
+  object of a similar colour.
+- Units never overlap each other. Keep everything between 0.05 and 0.95.
+
+Return JSON only: {"units": [{"id": "<unit id>", "x": <left 0..1>, "y": <top 0..1>, "why": "<short>"}]}
+x and y are the unit's TOP-LEFT corner; its width and height stay as given."""
+
+
+def _gridded(bg_path: str) -> str:
+    """The painting with a faint labelled 0.1 grid, so positions can be read off."""
+    from pathlib import Path
+
+    from PIL import ImageDraw
+
+    im = Image.open(bg_path).convert("RGB")
+    im.thumbnail((768, 768))
+    d = ImageDraw.Draw(im)
+    W, H = im.size
+    for k in range(1, 10):
+        x, y = W * k / 10, H * k / 10
+        d.line([(x, 0), (x, H)], fill=(255, 255, 255), width=1)
+        d.line([(0, y), (W, y)], fill=(255, 255, 255), width=1)
+        d.text((x + 2, 2), f"{k / 10:.1f}", fill=(255, 0, 255))
+        d.text((2, y + 2), f"{k / 10:.1f}", fill=(255, 0, 255))
+    out = Path(bg_path).with_name(Path(bg_path).stem + "_grid.jpg")
+    im.save(out, quality=85)
+    return str(out)
+
+
+def _units(ps: list[Placement]) -> dict[str, list[Placement]]:
+    """copy (texts + their pills/cards), each art piece (+ a badge holding it), the logo."""
+    texts = [p.rect for p in ps if p.kind == "text"]
+    copy = [p for p in ps if _is_copy(p, texts)]
+    units: dict[str, list[Placement]] = {"copy": copy} if copy else {}
+    n = 0
+    for p in ps:
+        if p.kind != "image":
+            continue
+        if "logo" in p.role:
+            units["logo"] = [p]
+            continue
+        n += 1
+        holder = next((s for s in ps if s.kind == "shape" and s not in copy and _holds(s, p)), None)
+        units[f"art{n}"] = [holder, p] if holder is not None else [p]
+    return units
+
+
+def _describe(uid: str, unit: list[Placement], catalog: dict) -> dict:
+    from ..brand_colors import luminance
+
+    x, y, w, h = _bounds(unit)
+    d = {"id": uid, "w": round(w, 3), "h": round(h, 3), "planned_x": round(x, 3), "planned_y": round(y, 3)}
+    if uid == "copy":
+        head = next((p for p in unit if p.kind == "text"), None)
+        ink = str((head.style or {}).get("color") or "#111111") if head else "#111111"
+        try:
+            d["ink"] = "light" if luminance(ink) > 0.5 else "dark"
+        except Exception:  # an unreadable colour string: assume dark ink
+            d["ink"] = "dark"
+        d["text"] = " / ".join((p.content or "")[:40] for p in unit if p.kind == "text")
+    else:
+        art = next(p for p in unit if p.kind == "image")
+        a = catalog.get(art.asset_id)
+        d["what"] = (a.name if a else art.role).replace("_", " ")
+        if a and a.colors:
+            d["colours"] = a.colors[:3]
+        stage = str((art.style or {}).get("stage") or "").strip()
+        if stage:
+            d["stage"] = stage
+    return d
+
+
+def vision_place(bg_path: str, brief: Brief, catalog: list | None = None) -> list[Placement] | None:
+    """Ask the vision model to place the units on the painting. None when the
+    answer is unusable (no copy position): the caller falls back to `place`."""
+    import json
+
+    from .. import llm
+
+    ps = place_prep(brief)
+    units = _units(ps)
+    if "copy" not in units:
+        return None
+    cat = {a.id: a for a in (catalog or [])}
+    desc = [_describe(uid, u, cat) for uid, u in units.items()]
+    parts = [{"type": "text", "text": f"Canvas ratio {brief.ratio}. Units:\n{json.dumps(desc)}"},
+             llm.img_part(_gridded(bg_path))]
+    raw = llm.chat_vision(VISION_SYSTEM, parts, json_mode=True, attempts=2)
+    blob = raw[raw.find("{"): raw.rfind("}") + 1]
+    answer = {u.get("id"): u for u in (json.loads(blob).get("units") or []) if isinstance(u, dict)}
+    if "copy" not in answer:
+        return None
+    busy = busyness(bg_path)
+    taken: list[list[float]] = []
+    order = ["copy"] + [u for u in units if u not in ("copy", "logo")] + (["logo"] if "logo" in units else [])
+    for uid in order:
+        unit = units[uid]
+        x, y, w, h = _bounds(unit)
+        got = answer.get(uid) or {}
+        try:
+            nx = min(max(float(got["x"]), 0.05), max(0.05, 0.95 - w))
+            ny = min(max(float(got["y"]), 0.05), max(0.05, 0.95 - h))
+        except (KeyError, TypeError, ValueError):
+            nx = ny = None
+        if nx is None or any(_overlap([nx, ny, w, h], t) for t in taken):
+            if uid == "copy":
+                return None
+            if uid == "logo":
+                continue  # the design-system pass finds the logo a free corner
+            nx, ny, _, _ = _best_spot(busy, w, h, avoid=taken)  # unusable or clashing answer
+        for q in unit:
+            q.rect = [q.rect[0] + nx - x, q.rect[1] + ny - y, q.rect[2], q.rect[3]]
+        taken.append([nx, ny, w, h])
     return ps

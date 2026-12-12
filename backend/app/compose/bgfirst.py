@@ -9,7 +9,7 @@ from .fill import _BG_FORBID, _scene_lines, _where, stage_setting
 
 
 def scene_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
-    lines = _scene_lines(brief, grammar)
+    lines = _scene_lines(brief, grammar, brand_id)
     if brief.trend:
         lines.append(f"Visual trend: {brief.trend} — commit to it, make it feel current and scroll-stopping.")
     zone = brief.copy_zone or "top"

@@ -128,7 +128,9 @@ def variant_progress(folder: Path, full_id: str, variant=None) -> dict:
         if variant.brief and variant.brief.copy.headline:  # the headline replaces the concept name
             done["text"] = variant.brief.copy.headline
         return done
-    return {"images": images, "final": "", "status": STATUS.get(len(images), "composing")}
+    note = folder / f"{full_id}_stage.txt"
+    stage = note.read_text().strip() if note.exists() else ""
+    return {"images": images, "final": "", "status": stage or STATUS.get(len(images), "composing")}
 
 
 def _patch_message(brand_id: str, chat_id: str, msg_id: str, **fields) -> None:
@@ -173,6 +175,9 @@ def watch_job(brand_id: str, chat_id: str, job_id: str) -> None:
             state = variant_progress(folder, full, by_id.get(full))
             if not named and state["status"] == "planning":
                 state = {**state, "status": PLANNING}
+            if state["status"] == "ready" and job.status not in ("done", "failed"):
+                rest = len(job.variants) < len(cards) or any(v.status != "done" for v in job.variants)
+                state = {**state, "wait": "waiting for the other variants" if rest else "judge picking the winner"}
             if state != shown.get(full):
                 shown[full] = state
                 _patch_message(brand_id, chat_id, mid, **state)

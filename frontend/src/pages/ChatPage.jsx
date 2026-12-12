@@ -180,14 +180,33 @@ function stepsFor(trajectory) {
 /** One cell per run: every variant of a job side by side — the final image
  *  large (winner tagged in its corner), the steps that made it small beneath,
  *  and Edit opening that variant's layers inside the same cell. */
+function useNow(active) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+function clock(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 function RunCard({ run, context, onFocus }) {
   const { brandId } = useParams();
   const [openDraft, setOpenDraft] = useState(null);
+  const live = run.variants.some((v) => !v.draft && v.status !== "failed");
+  const now = useNow(live);
+  const started = Math.min(...run.variants.map((v) => v.ts || Infinity));
   const focused = context.job_id === run.job_id ? context.draft : null;
   return (
     <div className={`msg step run${openDraft ? " wide" : ""}`}>
       <div className="step-head">
         <span className="step-kind">{run.variants.length} variant{run.variants.length > 1 ? "s" : ""}</span>
+        {live && Number.isFinite(started) && <span className="run-clock">{clock(now / 1000 - started)}</span>}
         {!!(run.notes?.length || run.variants[0]?.notes?.length) && (
           <details className="step-notes inline">
             <summary>concepts</summary>
@@ -241,7 +260,7 @@ function RunCard({ run, context, onFocus }) {
                 {openDraft === v.draft ? "Close editor" : "Edit layers"}
               </button>
             ) : (
-              <span className="run-wait">finishing…</span>
+              <span className="run-wait">{v.status === "ready" ? `${v.wait || "finishing"}…` : `${v.status || "planning"}…`}</span>
             )}
           </div>
         ))}

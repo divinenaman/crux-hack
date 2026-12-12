@@ -48,7 +48,10 @@ def test_the_guide_never_carries_text_or_colour_zone_blocks(captured, tmp_path):
     fill.fill_background(brief(), tmp_path / "bg.png", workdir=tmp_path)
     ref = captured["ref"]
     band = ref.crop((0, 0, 1024, int(0.3 * 1024) - 2))
-    assert {c for _, c in band.getcolors(1 << 20)} == {(0xD9, 0xD9, 0xD9)}  # no headline, no green block
+    assert all(r == g == b for _, (r, g, b) in band.getcolors(1 << 20))  # only neutral tones: no brand colour
+    from PIL import ImageFilter
+    _e = band.convert('L').filter(ImageFilter.FIND_EDGES)
+    assert max(_e.crop((2, 2, _e.width - 2, _e.height - 2)).getdata()) < 12  # soft haze: no letters or box edges
 
 
 def test_the_painter_sees_the_placed_artwork_but_never_text_or_logo(captured, tmp_path, monkeypatch):

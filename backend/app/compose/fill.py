@@ -85,17 +85,89 @@ def field_map(brief: Brief, out_path: Path | str, brand_id: str = "") -> str:
             d.ellipse([cx - w * W * 0.42, base - h * H * 0.07, cx + w * W * 0.42, base + h * H * 0.07], fill=110)
     shadow = shadow.filter(ImageFilter.GaussianBlur(max(4, round(min(W, H) * 0.012))))
     im = Image.composite(Image.new("RGB", (W, H), (120, 120, 120)), Image.new("RGB", (W, H), FIELDMAP_BASE), shadow)
+    im = _copy_haze(im, brief)
     im.save(out_path)
     return str(out_path)
 
 
-def _scene_lines(brief: Brief, grammar=None) -> list[str]:
+COPY_HAZE_LIGHT = (248, 248, 248)  # where dark copy sits: keep it light and calm
+COPY_HAZE_DARK = (92, 92, 92)  # where light copy sits: keep it dark and calm
+
+
+def _copy_haze(im, brief: Brief):
+    """Each copy block as a soft tonal haze: light behind dark ink, dark behind
+    light ink. Heavily blurred, so there are no letters or box edges to copy -
+    the painter only sees where the scene must stay calm, and in which tone."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    from ..brand_colors import luminance
+
+    W, H = im.size
+    masks = {COPY_HAZE_LIGHT: Image.new("L", (W, H), 0), COPY_HAZE_DARK: Image.new("L", (W, H), 0)}
+    pad = 0.025
+    for p in brief.placements or []:
+        if p.kind != "text" or not (p.content or "").strip():
+            continue
+        try:
+            light_ink = luminance(str((p.style or {}).get("color") or "#111111")) > 0.5
+        except Exception:  # an unreadable colour string: treat as dark ink
+            light_ink = False
+        x, y, w, h = p.rect
+        ImageDraw.Draw(masks[COPY_HAZE_DARK if light_ink else COPY_HAZE_LIGHT]).rectangle(
+            [(x - pad) * W, (y - pad) * H, (x + w + pad) * W, (y + h + pad) * H], fill=255)
+    blur = max(8, round(min(W, H) * 0.05))
+    for tone, mask in masks.items():
+        m = mask.filter(ImageFilter.GaussianBlur(blur)).point(lambda v: int(v * 0.85))
+        im = Image.composite(Image.new("RGB", (W, H), tone), im, m)
+    return im
+
+
+# words that name a colour or a generic idea, never one specific asset
+_COMMON_WORDS = {"green", "white", "blue", "yellow", "red", "orange", "purple", "pink", "black", "dark", "light",
+                 "gold", "grey", "gray", "brand", "icon", "illustration", "celebration", "happy", "small", "large"}
+
+
+def asset_words(brief: Brief, brand_id: str = "") -> set[str]:
+    """Words that name a placed asset (its catalog name and role), for scrubbing prompts."""
+    import re
+
+    from .. import store
+
+    words: set[str] = set()
+    for p in brief.placements or []:
+        if p.kind != "image":
+            continue
+        a = store.get_asset(brand_id, p.asset_id) if brand_id and p.asset_id else None
+        for src in ((a.name if a else ""), p.role.replace("_", " ")):
+            words |= {w for w in re.findall(r"[a-z]+", src.lower()) if len(w) > 3}
+    words.discard("logo")  # "logo" is a role word; the wordmark's own name still counts
+    return (words - _COMMON_WORDS) | ({"logo", "wordmark"} if any("logo" in p.role for p in brief.placements or []) else set())
+
+
+def scrub_story(story: str, words: set[str]) -> str:
+    """Drop every clause of the scene text that mentions a placed asset: the
+    painter paints what the prompt names ("a glow where the streak flame sits"
+    became a second, painted flame)."""
+    import re
+
+    if not words:
+        return story
+    alts = "|".join(sorted(map(re.escape, words), key=len, reverse=True))
+    colours = "|".join(c for c in _COMMON_WORDS)
+    story = re.sub(rf"\b(?:{alts})\s+(?=(?:{colours})\b)", "", story, flags=re.I)  # "Duolingo green" is a colour
+    pattern = re.compile(r"\b(" + alts + r")s?\b", re.I)
+    keep = [c for c in re.split(r"(?<=[.;:,])\s+", story) if not pattern.search(c)]
+    return re.sub(r"[,;:]\s*$", ".", " ".join(keep).strip())
+
+
+def _scene_lines(brief: Brief, grammar=None, brand_id: str = "") -> list[str]:
     lines = []
     style = getattr(grammar, "art_style", "") if grammar else ""
     if style:
         lines.append(f"Art style: {style}.")
-    if brief.bg_story:
-        lines.append(f"Scene: {brief.bg_story}")
+    story = scrub_story(brief.bg_story or "", asset_words(brief, brand_id))
+    if story:
+        lines.append(f"Scene: {story}")
     return lines
 
 
@@ -162,11 +234,13 @@ def stage_setting(p, asset_name: str = "") -> str:
 
 def fieldmap_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
     """Prompt for the fieldmap reference: short, concrete, no coordinates."""
-    lines = _scene_lines(brief, grammar) + _foreground_lines(brief, brand_id)
+    lines = _scene_lines(brief, grammar, brand_id) + _foreground_lines(brief, brand_id)
     lines.append(
         "Input image 0 is the canvas plan: each soft shadow marks where a real piece of artwork will rest on top "
         "of your painting (its setting is described above). Build those settings so every piece looks like it "
-        "belongs in the scene, and keep the spots themselves simple. Paint the scene over all the grey and do not keep any grey."
+        "belongs in the scene, and keep the spots themselves simple. Each soft light haze is where dark copy "
+        "will sit: paint that area light, calm and even, with no people or detail in it; each soft dark haze is "
+        "where light copy will sit: paint it dark, calm and even. Paint the scene over all the grey and do not keep any grey."
     )
     if grammar and getattr(grammar, "palette", None):
         hexes = ", ".join(f"{p.get('name', '')} {p.get('hex', '')}".strip() for p in grammar.palette[:6])

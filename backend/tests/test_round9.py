@@ -73,5 +73,7 @@ def test_the_painters_guide_carries_the_art_only(tmp_path, monkeypatch):
     assert abs(r - b_) < 25  # the art is marked by a shadow under it, never its colours or shape
     assert ref.getpixel((int(0.3 * W), int(0.83 * H))) == (0xD9, 0xD9, 0xD9)  # the button is described, not drawn
     assert "Keep the bottom left plain" in seen["prompt"] and "card" not in seen["prompt"].split("Scene")[0]
-    assert ref.getpixel((int(0.1 * W), int(0.1 * H))) == (0xD9, 0xD9, 0xD9)  # no colour-zone block
-    assert ref.getpixel((int(0.5 * W), int(0.5 * H))) == (0xD9, 0xD9, 0xD9)  # no text
+    assert all(r == g == b for _, (r, g, b) in ref.getcolors(1 << 20))  # only neutral tones: no brand colour
+    from PIL import ImageFilter
+    _e = ref.convert('L').filter(ImageFilter.FIND_EDGES)
+    assert max(_e.crop((2, 2, _e.width - 2, _e.height - 2)).getdata()) < 12  # soft haze: no letters or box edges

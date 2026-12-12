@@ -95,3 +95,15 @@ def test_the_copy_never_lands_on_a_staged_icon(tmp_path):
     hero = next(x for x in out if x.role == "hero").rect
     head = next(x for x in out if x.role == "headline").rect
     assert not onbg._overlap(hero, head)
+
+
+def test_scene_clauses_that_name_a_placed_asset_never_reach_the_painter(monkeypatch, tmp_path):
+    a = flame_asset(tmp_path)
+    monkeypatch.setattr(store, "get_asset", lambda b, aid: a)
+    b = staged_brief()
+    b.bg_story = ("A cheerful New Year scene: confetti in Streak green rains down across the top right, a subtle glow emanates from "
+                  "the centre where the streak flame hero sits, soft bokeh lights dot the background. "
+                  "Bottom-left is a warm green glow radiating from the flame.")
+    for p in (fill.fieldmap_prompt(b, None, brand_id="duo"), bgfirst.scene_prompt(b, brand_id="duo")):
+        assert "flame" not in p.lower() and "streak" not in p.lower()
+        assert "confetti in green rains down" in p and "bokeh" in p  # the rest of the scene survives
