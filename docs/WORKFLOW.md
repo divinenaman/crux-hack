@@ -89,17 +89,84 @@ The **Auto-fix placement** button on a chat card runs one more pass on that draf
 (`POST /api/brands/{brand}/jobs/{job}/autofix` with `{parent, chat_id}`); the
 result is a new child draft, and a repeat run is told which fixes did not fit.
 
+## Typography presets
+
+A brand has a default type preset (`backend/app/brief/typesets.py`), picked when
+the brand is created or from the chat sidebar (`PATCH /api/brands/{brand}`
+`{typeset}`); each proposal can pick another. Presets: brand fonts, poster
+condensed (Anton), heavy grotesk (Archivo Black), editorial serif (DM Serif
+Display), playful rounded (Fredoka), script pop (Archivo Black + Yellowtail),
+vintage slab (Alfa Slab One). Fonts are fetched into `workspace/fonts` on first use.
+
+The planner gets the preset as `type_system` and writes the result into each
+text placement's style. Beyond font, weight, colour and alignment, a text
+style can carry treatments that `backend/app/layout/typeset.py` draws:
+
+| key | effect |
+|---|---|
+| `case` | upper / lower / title, applied when drawn (content stays as written) |
+| `tracking` | letter spacing in em (-0.05 to 0.3) |
+| `stroke`, `strokeWidth` | outline; with `color: "none"` the text is outline-only |
+| `highlight` | a marker bar behind each line |
+| `rotation` | tilt in degrees (±12) |
+| `stack` | per-line styling for stacked display type: `[{text, font, weight, color, scale, case, rotation}]` |
+
+The same layout (runs: one per line with exact size and offset) goes into the
+manifest, so the editor draws display type exactly as the composite does.
+
+## Charts (infographic data)
+
+Numbers worth showing as a picture are drawn by code, never painted, so they
+are exact. A chart is a shape placement with `style.shape = "chart"` and
+`style.chart` (`backend/app/layout/charts.py`):
+
+| type | fields |
+|---|---|
+| `donut` | `value` 0-100, `color`, `track`, `thickness` (its number goes in the ring as a text piece) |
+| `progress` | `value` 0-100, `color`, `track` |
+| `bars` | `values` [numbers], `colors`, `direction` vertical/horizontal |
+| `dots` | `value` k of `total` n (≤ 40), `color`, `track` |
+
+A chart with invalid numbers is dropped. Labels and values are separate text
+pieces. The composite and the wireframe draw it; the manifest carries it as an
+image layer rendered by the same code, with the spec in `style.chart`.
+
+## Ideas before plans
+
+`backend/app/brief/recipes.json` holds about 100 design recipes extracted from
+reference boards (`backend/scripts/extract_recipes.py <folder>`): the visual
+device, layout, type treatment, colour strategy and what the picture does, with
+no brand names or copy. Before planning, one call pitches about 8 concepts from
+a sample of recipes in the request's format (infographic, or ad and social) and
+chooses the strongest n; each variant is planned from its chosen concept
+(`assigned_concept`). The plan card shows which recipe it borrows from. The
+painter sees only `bg_prompt`, so the planner must name the concept's hero
+subject there; a pale wash is not a picture.
+
+## Scorecard
+
+`backend/scripts/scorecard.py --brand <id> [--typeset <preset>] [--only a,b]`
+runs fixed briefs end to end and has a vision judge grade each design 1-10 on
+idea, typography, composition, imagery, brand and overall, calibrated against
+a reference board. Output: `workspace/scorecards/<time>/report.md`.
+
 ## Chat: the user approves before anything is made
 
 In the brand chat the agent never starts a run itself. Its `propose_design`
 tool posts a **proposal card** (`backend/app/chat.py`, `frontend/src/components/ProposalCard.jsx`):
 
-1. **Proposal** — the brief, number of variants (1–4) and aspect ratio
-   (`1:1`, `4:5`, `9:16`, `16:9`). The user can change all three, then approves:
-   `POST /api/brands/{brand}/chats/{chat}/proposals/{msg}/approve` with
-   `{brief, ratio, variants}`.
+1. **Proposal** — the brief, number of variants (1–4), aspect ratio
+   (`1:1`, `4:5`, `9:16`, `16:9`) and typography preset. The user can change all
+   four, then approves: `POST /api/brands/{brand}/chats/{chat}/proposals/{msg}/approve`
+   with `{brief, ratio, variants, typeset}`.
 2. **Plan** — the creative director plans each variant only (`flow.plan_job`,
    saved as `job.plans`; nothing is painted). The planner is told the canvas ratio.
+   Each layout-first plan then goes through the design system and collision fix
+   (`flow.settle_plans`), so the layout the user reviews is the one that gets
+   painted. If edits move it again at generation, the result is written back to
+   `job.plans`. The logo keeps its planned colourway unless it cannot be seen on
+   the painting (contrast under 1.6), and the painter is told to keep a plain
+   area behind it.
 3. **Plan review** — the full plan per variant, as the director wrote it:
    concept, insight, focal point and style; the finished image; the design
    language (mood, typography, shapes, imagery); each colour and what it does;

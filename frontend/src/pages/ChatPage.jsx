@@ -4,6 +4,7 @@ import { api, fileUrl } from "../api";
 import { zoomProps } from "../lib/zoom";
 import AutofixButton from "../components/AutofixButton";
 import ProposalCard from "../components/ProposalCard";
+import useTypesets from "../lib/useTypesets";
 import CanvasEditor from "../components/CanvasEditor";
 
 const POLL_MS = 1500;
@@ -71,6 +72,7 @@ export default function ChatPage() {
     <div className="chat-shell">
       <aside className="chat-side">
         <div className="chat-brand">{brandId}</div>
+        <BrandTypeset brandId={brandId} />
         <button className="chat-new" onClick={newChat}>+ New chat</button>
         <nav className="chat-list">
           {chats.map((c) => (
@@ -88,6 +90,30 @@ export default function ChatPage() {
         {chatId && <Composer brandId={brandId} chatId={chatId} empty={!messages.length} onSent={refreshList} focused={context.draft} />}
       </section>
     </div>
+  );
+}
+
+/** The brand's default typography; each proposal can still pick another. */
+function BrandTypeset({ brandId }) {
+  const typesets = useTypesets();
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api.brand(brandId).then((b) => setValue(b.typeset || "brand")).catch(() => setValue("brand"));
+  }, [brandId]);
+  const change = (next) => {
+    setValue(next);
+    setError("");
+    api.setBrandTypeset(brandId, next).catch((e) => setError(e instanceof Error ? e.message : "not saved"));
+  };
+  return (
+    <label className="chat-typeset">
+      Typography
+      <select value={value} onChange={(e) => change(e.target.value)}>
+        {typesets.map((t) => <option key={t.id} value={t.id} title={t.about}>{t.label}</option>)}
+      </select>
+      {error && <span className="chat-error">{error}</span>}
+    </label>
   );
 }
 

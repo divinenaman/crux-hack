@@ -115,6 +115,10 @@ _ROLES_TEXT = {"headline", "text_headline", "sub", "text_sub", "subhead", "body"
 ROLE_WEIGHT = {"headline": 900, "stat": 900, "cta": 800, "sub": 700, "stat_label": 700, "body": 600, "source": 500}
 
 
+from ..layout.charts import clean_chart  # noqa: E402
+from ..layout.typeset import clean_treatments  # noqa: E402
+
+
 def clean_text_style(style: dict) -> dict:
     """Planner styles are untrusted: CSS like 'clamp(2rem, 6vw, 3rem)' or
     'tight' in numeric fields crashed the layout system. Keep numbers, drop junk."""
@@ -209,8 +213,8 @@ def sanitize_placements(raw: list, copy: CopyBlock, catalog: list[Asset]) -> tup
             if key in seen_text:
                 continue  # duplicate text piece (role variants both map to copy) — drop
             seen_text.add(key)
-            style.pop("rotation", None)  # never tilt type
             style = clean_text_style(style)
+            style = clean_treatments(style, content)  # display type: case, tracking, outline, highlight, tilt, stack
             if not style.get("weight"):
                 style["weight"] = ROLE_WEIGHT.get(role.replace("text_", ""), 600)
         if kind == "image":
@@ -220,7 +224,12 @@ def sanitize_placements(raw: list, copy: CopyBlock, catalog: list[Asset]) -> tup
             if asset_id in seen_assets:
                 continue  # never stamp the same asset twice in one design
             seen_assets.add(asset_id)
-        if kind == "shape":
+        if kind == "shape" and str(style.get("shape") or "").lower() == "chart":
+            spec = clean_chart(style.get("chart"))
+            if spec is None:
+                continue  # a chart without valid numbers is not drawn at all
+            style = {"shape": "chart", "chart": spec}
+        elif kind == "shape":
             sh = str(style.get("shape") or "rect").lower()
             if sh not in ("rect", "circle", "pill"):
                 style["shape"] = "rect"

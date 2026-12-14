@@ -14,8 +14,10 @@ import logging
 import random
 import re
 from datetime import date
+from pathlib import Path
 
 from .. import llm, store
+from .typesets import type_system
 from ..models import Cohort, CopyBlock, Grammar, SlotFill
 from .placements import sanitize_fields, sanitize_placements
 
@@ -60,16 +62,23 @@ Today is {today}. The request is the user's own words. Words meant for the VIEWE
 
 If the request names an occasion or season (New Year, Diwali, Black Friday, summer), the picture shows it at a glance (e.g. fireworks, diyas, snow) unless the user says otherwise; an offer, launch or announcement stays the hero.
 
-This is variant {k} of {n}. Variants are designed separately, so commit to your own idea; as a nudge away from the obvious, lean toward "{angle}" (depart from it if the request calls for something else). If the request gives a line or direction for a specific variant number, use the one for variant {k}.
+This is variant {k} of {n}. {direction} If the request gives a line or direction for a specific variant number, use the one for variant {k}.
 
 How it gets made: your placed pieces (text, real brand assets, shapes) are composited in code on top of a background that an image model paints from your bg_prompt; then a vision reviewer checks placement and readability against your image_plan.
 
 Hard limits (the machinery needs them):
 - rect = fractions [x, y, w, h] of the canvas. Text stays inside the canvas and never overlaps other text. Text size comes from its box: give big type a big box.
 - kind "text": role headline|sub|body|cta (or stat|stat_label|source); content = the exact final string; style.color = font colour (hex), it must read on what is under it. Text has no box unless you place a shape under it (e.g. role "cta_pill").
+- Data is drawn by code, never painted: for any number worth showing as a picture use kind "shape" with style {{"shape": "chart", "chart": {{...}}}}:
+  donut {{"type": "donut", "value": 0-100, "color": hex, "track": hex}} (put its number as a text piece in the ring's centre);
+  progress {{"type": "progress", "value": 0-100, "color", "track"}} (a thin wide rect);
+  bars {{"type": "bars", "values": [numbers], "colors": [hex], "direction": "vertical"|"horizontal"}};
+  dots {{"type": "dots", "value": k, "total": n<=40, "color", "track"}} (k of n people, days...).
+  The numbers are exact; labels and values are separate text pieces beside the chart, never on bars or dots. An infographic should show most of its stats as charts, not only as big numbers.
+- Typography is a design tool, not a label: follow type_system. Set style.font on every text piece from it, and use its treatments (type_system.style_keys: case, tracking, stroke, highlight, rotation, stack) where they make the idea land: a stacked headline with one huge word, a two-colour line, an outlined echo, a highlighted label. Display type can be enormous; small copy stays quiet.
 - kind "image": asset_id = an exact id from element_pool, each asset at most once; use an asset only when it carries the idea (few or none is fine). A mascot, logo or product the user wants is its REAL asset from the pool; if the pool has none, leave it out. Every image except the logo carries style.stage: the setting it sits in within the painted scene (what it rests on or is framed by), without naming the asset, so it never floats in empty space.
 - kind "shape": style {{"shape": "rect"|"circle"|"pill", "fill": "#hex", "stroke": "#hex", "strokeWidth": n, "radius": n}}; small pieces on top of the scene (a pill, a card, a ring), never a full-canvas background.
-- bg_prompt = the complete, standalone prompt for the painter: scene, art style, palette by colour name, light and mood, and where it stays calm for the copy (light behind dark text, dark behind light text), with a setting at each image's position. The painter cannot write: no lettering, numbers, signs, screens, labels or symbol-shaped confetti anywhere, never the brand's assets, logo or characters (the real ones go on top), and nothing already placed (a placed flame means no painted flames).
+- bg_prompt = the complete, standalone prompt for the painter: scene, art style, palette by colour name, light and mood, and where it stays calm for the copy (light behind dark text, dark behind light text), with a setting at each image's position. The painter sees ONLY bg_prompt (never image_plan), so the visual idea must be in it: name the hero subject that carries the concept (the object, metaphor or scene), how big it is and where it sits, as the first sentence. A pale wash, soft glow or empty gradient is not a picture; calm zones behind copy are fine, but the hero must be painted. Leave the hero out only when a placed brand asset is the hero. The painter cannot write: no lettering, numbers, signs, screens, labels or symbol-shaped confetti anywhere, never the brand's assets, logo or characters (the real ones go on top), and nothing already placed (a placed flame means no painted flames).
 
 The user reads your plan and may edit it before anything is made, so disclose the whole design: the design language, what each colour does, how the pieces are arranged and why each piece is where it is.
 
@@ -88,21 +97,29 @@ Output ONLY JSON:
 
 
 def _design_one(use_case: str, elements: list[dict], refs: list[dict], angle: str, grammar: Grammar,
-                k: int, n: int, layout: tuple[str, str] | None = None, today: str = "", ratio: str = "") -> dict:
+                k: int, n: int, layout: tuple[str, str] | None = None, today: str = "", ratio: str = "",
+                typeset: str = "brand", concept: dict | None = None) -> dict:
     """One variant's concept; asked again when the answer is unusable."""
     payload = {
         "request": use_case,
         "canvas_ratio": ratio or "1:1",  # width:height — rects are fractions of this canvas
         "brand": grammar.brand,
         "palette": grammar.palette or [],
-        "typography": grammar.typography or {},
+        "type_system": type_system(typeset, grammar),
         "element_pool": elements,
         "reference_pool": refs,
     }
     fmt = ""
     if layout:
         fmt = "\n" + INFOGRAPHIC_COMPOSITION.replace("{comp_name}", layout[0]).replace("{comp_desc}", layout[1])
-    system = DESIGN_SYSTEM.format(today=today or date.today().isoformat(), k=k, n=n, angle=angle.replace("_", " "), format=fmt)
+    if concept:  # the idea round chose this concept: build it
+        payload["assigned_concept"] = concept
+        direction = ("Build the assigned_concept: its device, the picture and the type move. Its recipe is a craft "
+                     "reference (layout, type treatment, colour strategy), not something to copy.")
+    else:
+        direction = (f'Variants are designed separately, so commit to your own idea; as a nudge away from the obvious, '
+                     f'lean toward "{angle.replace("_", " ")}" (depart from it if the request calls for something else).')
+    system = DESIGN_SYSTEM.format(today=today or date.today().isoformat(), k=k, n=n, direction=direction, format=fmt)
     for attempt in range(DESIGN_ATTEMPTS):
         raw = llm.chat_text(
             system,
@@ -163,6 +180,60 @@ def is_infographic(use_case: str) -> bool:
     return bool(re.search(r"\b(infographic|info-graphic|stats?|statistics|data viz|by the numbers|facts and figures)\b", use_case, re.I))
 
 
+IDEATE_SYSTEM = """You are the creative director for this brand. Pitch ideas for the user's request before anything is designed.
+Today is {today}. Canvas ratio {ratio}. The request is the user's own words: honour every fact and direction in it.
+The recipes are craft from great ads and infographics: borrow their devices (a visual metaphor, a hero object doing double duty, type as image, a bold split) and adapt them to this brand and request. Never copy their content.
+A strong idea is a visual twist, not a topic: the object that becomes something else (a streak flame that is a calendar, a phone that is a passport), a scale surprise, a before/after split, type that is the picture. The picture must be paintable by an image model with no lettering and without the brand's own characters (those are placed on top as real assets).
+Pitch {pitch} DIFFERENT ideas, then choose the {n} strongest: brave, instantly readable, on brand, on brief, and as different from each other as possible. A safe "nice scene with the headline on top" is never the strongest.
+
+Output ONLY JSON: {{"ideas": [{{"idea": "<one line: the concept>", "device": "<the visual idea that makes it work>",
+ "picture": "<what the painted image shows; it carries the concept>", "type_move": "<how the typography works: scale, stack, treatment>",
+ "recipe_id": "<id of the recipe it borrows from, or empty>"}}], "chosen": [<indices of the {n} chosen ideas, best first>]}}"""
+
+RECIPES_PATH = Path(__file__).with_name("recipes.json")
+PITCH = 8
+RECIPE_SAMPLE = 14
+
+
+def recipes_for(use_case: str, rng: random.Random | None = None) -> list[dict]:
+    """A sample of recipes in the request's format (infographic, or ad and social)."""
+    try:
+        recipes = json.loads(RECIPES_PATH.read_text())
+    except (OSError, ValueError) as e:
+        log.warning("[plan] recipes unavailable: %s", e)
+        return []
+    want = ("infographic",) if is_infographic(use_case) else ("ad", "social")
+    pool = [r for r in recipes if r.get("format") in want] or recipes
+    return (rng or random.Random()).sample(pool, min(RECIPE_SAMPLE, len(pool)))
+
+
+def ideate(use_case: str, grammar: Grammar, elements: list[dict], n: int, today: str, ratio: str = "",
+           rng: random.Random | None = None) -> list[dict]:
+    """The idea round: pitch PITCH concepts from matching recipes, keep the n
+    strongest. Each chosen concept carries its recipe. [] when it fails (the
+    variants then fall back to angle nudges)."""
+    recipes = recipes_for(use_case, rng)
+    payload = {"request": use_case, "brand": grammar.brand, "palette": grammar.palette or [],
+               "art_style": grammar.art_style, "assets": [e["name"] for e in elements], "recipes": recipes}
+    system = IDEATE_SYSTEM.format(today=today, ratio=ratio or "1:1", pitch=max(PITCH, n + 2), n=n)
+    try:
+        raw = llm.chat_text(system, json.dumps(payload, ensure_ascii=False), model="pro", json_mode=True, temperature=0.95)
+        data = _parse(raw) if raw else {}
+    except Exception as e:  # ideas are a boost, never a blocker
+        log.warning("[plan] idea round failed: %s", str(e)[:120])
+        return []
+    ideas = [i for i in (data.get("ideas") or []) if isinstance(i, dict) and i.get("idea")]
+    chosen = []
+    for k in data.get("chosen") or []:
+        if isinstance(k, int) and 0 <= k < len(ideas) and ideas[k] not in chosen:
+            chosen.append(ideas[k])
+    chosen = (chosen + [i for i in ideas if i not in chosen])[:n]
+    by_id = {r.get("id"): r for r in recipes}
+    out = [{**c, "recipe": by_id.get(c.get("recipe_id"))} for c in chosen]
+    log.info("[plan] idea round: %d pitched, chose %s", len(ideas), [c["idea"][:50] for c in out])
+    return out
+
+
 DESIGN_LANGUAGE_KEYS = ("mood", "typography", "shapes", "imagery")
 
 
@@ -191,6 +262,7 @@ def plan_cohorts_llm(
     folder: str = "",
     trajectories: list[str] | None = None,
     ratio: str = "",
+    typeset: str = "brand",
 ) -> list[Cohort]:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -229,12 +301,14 @@ def plan_cohorts_llm(
     chosen = [angles[i % len(angles)] for i in range(n)]
     chosen_layout = [layouts[i % len(layouts)] if layouts else None for i in range(n)]
     today = date.today().isoformat()
+    concepts = ideate(use_case, grammar, elements, n, today, ratio)
 
     # one compact design call per concept — run them concurrently
     ideas: dict[int, dict] = {}
     with ThreadPoolExecutor(max_workers=max(1, n)) as ex:
         futs = {
-            ex.submit(_design_one, use_case, elements, refs, chosen[i], grammar, i + 1, n, chosen_layout[i], today, ratio): i
+            ex.submit(_design_one, use_case, elements, refs, chosen[i], grammar, i + 1, n, chosen_layout[i], today, ratio, typeset,
+                      concepts[i] if i < len(concepts) else None): i
             for i in range(n)
         }
         for fut in as_completed(futs):
@@ -296,6 +370,7 @@ def plan_cohorts_llm(
                 composition=str(c.get("composition") or "")[:2000],
                 palette_roles=_palette_roles(c.get("palette_roles")),
                 trajectory=(trajectories or ["layout"])[i % len(trajectories or ["layout"])],
+                inspiration=concepts[i]["recipe"]["name"] if i < len(concepts) and concepts[i].get("recipe") else "",
             )
         )
     return out

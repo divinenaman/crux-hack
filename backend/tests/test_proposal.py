@@ -47,7 +47,7 @@ def proposal(ratio="4:5", variants=2):
 
 
 def starters(calls):
-    def create(b, brief, ratio, n):
+    def create(b, brief, ratio, n, typeset=""):
         job = flow.create_job(b, brief, ratio, n)
         calls["create"] = (brief, ratio, n)
         return job.id

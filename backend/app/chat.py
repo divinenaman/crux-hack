@@ -321,7 +321,7 @@ def _claim(brand_id: str, chat_id: str, msg_id: str, frm: str, to: str, **fields
 
 
 def approve_proposal(brand_id: str, chat_id: str, msg_id: str, starters: dict,
-                     brief: str = "", ratio: str = "", variants=None) -> str:
+                     brief: str = "", ratio: str = "", variants=None, typeset: str = "") -> str:
     """The user approved (maybe with another ratio, count or brief): plan the
     concepts in the background. Returns the job id."""
     card = load_chat(brand_id, chat_id) or {}
@@ -330,8 +330,11 @@ def approve_proposal(brand_id: str, chat_id: str, msg_id: str, starters: dict,
     if not brief:
         raise ProposalError("the brief is empty")
     ratio, n = _ratio(ratio or current.get("ratio")), _variants(variants or current.get("variants"))
-    _claim(brand_id, chat_id, msg_id, "pending", "planning", brief=brief, ratio=ratio, variants=n)
-    job_id = starters["create"](brand_id, brief, ratio, n)
+    from .brief.typesets import valid
+
+    typeset = valid(typeset or current.get("typeset") or "")
+    _claim(brand_id, chat_id, msg_id, "pending", "planning", brief=brief, ratio=ratio, variants=n, typeset=typeset)
+    job_id = starters["create"](brand_id, brief, ratio, n, typeset=typeset)
     _patch_message(brand_id, chat_id, msg_id, job_id=job_id)
     set_context(brand_id, chat_id, job_id=job_id, draft="")
     threading.Thread(target=_plan, args=(brand_id, chat_id, msg_id, job_id, starters), daemon=True).start()
@@ -435,8 +438,9 @@ def _dispatch(brand_id: str, chat_id: str, starters: dict):
             if not brief:
                 return "error: a brief is required"
             ratio, n = _ratio(args.get("ratio")), _variants(args.get("variants"))
+            brand = store.get_brand(brand_id)
             post(brand_id, chat_id, "step", brief, step="Design proposal", kind="proposal",
-                 brief=brief, ratio=ratio, variants=n, status="pending")
+                 brief=brief, ratio=ratio, variants=n, typeset=brand.typeset if brand else "brand", status="pending")
             return (f"proposal shown: {n} variants at {ratio}. NOTHING is being made yet: the user must approve it "
                     "(and may change the variants or ratio), then review the plan. Ask them to check and approve.")
         if name == "edit":

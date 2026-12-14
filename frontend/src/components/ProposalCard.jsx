@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
+import useTypesets from "../lib/useTypesets";
 
 const RATIOS = ["1:1", "4:5", "9:16", "16:9"];
 const VARIANTS = [1, 2, 3, 4];
@@ -17,7 +18,9 @@ export default function ProposalCard({ m, brandId, chatId }) {
     <div className="msg step proposal wide">
       <div className="step-head">
         <span className="step-kind">{m.status === "pending" ? "Design proposal" : "Design plan"}</span>
-        <span className="proposal-meta">{m.variants} variant{m.variants > 1 ? "s" : ""} · {m.ratio}</span>
+        <span className="proposal-meta">
+          {m.variants} variant{m.variants > 1 ? "s" : ""} · {m.ratio}{m.typeset && m.status !== "pending" ? ` · ${m.typeset.replace(/_/g, " ")}` : ""}
+        </span>
       </div>
       {m.status === "pending" && <Approve m={m} brandId={brandId} chatId={chatId} />}
       {m.status === "planning" && <div className="proposal-wait">Planning {m.variants} concept{m.variants > 1 ? "s" : ""}…</div>}
@@ -33,6 +36,8 @@ function Approve({ m, brandId, chatId }) {
   const [brief, setBrief] = useState(m.brief || "");
   const [ratio, setRatio] = useState(m.ratio || "4:5");
   const [variants, setVariants] = useState(m.variants || 2);
+  const [typeset, setTypeset] = useState(m.typeset || "brand");
+  const typesets = useTypesets();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -40,7 +45,7 @@ function Approve({ m, brandId, chatId }) {
     setBusy(true);
     setError("");
     try {
-      await api.approveProposal(brandId, chatId, m.id, { brief, ratio, variants });
+      await api.approveProposal(brandId, chatId, m.id, { brief, ratio, variants, typeset });
     } catch (e) {
       setError(e instanceof Error ? e.message : "request failed");
       setBusy(false);
@@ -64,6 +69,12 @@ function Approve({ m, brandId, chatId }) {
           Aspect ratio
           <select value={ratio} onChange={(e) => setRatio(e.target.value)}>
             {RATIOS.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </label>
+        <label>
+          Typography
+          <select value={typeset} onChange={(e) => setTypeset(e.target.value)}>
+            {typesets.map((t) => <option key={t.id} value={t.id} title={t.about}>{t.label}</option>)}
           </select>
         </label>
         <button className="proposal-go" onClick={approve} disabled={busy || !brief.trim()}>
@@ -158,6 +169,25 @@ function where([x, y, w, h]) {
   return `${v} ${hz} · ${Math.round(w * 100)}% wide, ${Math.round(h * 100)}% tall`;
 }
 
+/** "donut 68%", "bars 3, 5, 8", "dots 7 of 10" from a chart spec. */
+function chartLabel(c = {}) {
+  if (c.type === "bars") return `bars ${(c.values || []).join(", ")}`;
+  if (c.type === "dots") return `dots ${c.value} of ${c.total}`;
+  return `${c.type} ${c.value}%`;
+}
+
+/** "caps · tracked · stacked 3 lines · outline" from a text style. */
+function treatments(st = {}) {
+  return [
+    st.case === "upper" && "caps",
+    st.tracking && "tracked",
+    st.stack?.length && `stacked ${st.stack.length} lines`,
+    st.highlight && `highlight ${st.highlight}`,
+    st.stroke && (st.color === "none" ? "outline only" : "outlined"),
+    st.rotation && `tilted ${st.rotation}°`,
+  ].filter(Boolean).join(" · ");
+}
+
 /** Canvas height / width for a "w:h" ratio. */
 function aspect(ratio) {
   const [w, h] = String(ratio || "1:1").split(":").map(Number);
@@ -206,6 +236,13 @@ function LayoutMap({ pieces, ratio, brandId, hover, onHover }) {
         const box = { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` };
         const on = hover === p.i ? " on" : "";
         const events = { onMouseEnter: () => onHover(p.i), onMouseLeave: () => onHover(null) };
+        if (p.kind === "shape" && p.style?.chart) {
+          return (
+            <div key={p.i} className={`map-piece shape map-chart${on}`} style={{ ...box, color: p.style.chart.color }} {...events}>
+              {chartLabel(p.style.chart)}
+            </div>
+          );
+        }
         if (p.kind === "shape") {
           const r = p.style?.shape === "pill" || p.style?.shape === "circle" ? "999px" : `${Math.min(24, p.style?.radius || 4)}px`;
           return <div key={p.i} className={`map-piece shape${on}`} style={{ ...box, background: p.style?.fill || "#ddd", borderRadius: r }} {...events} />;
@@ -219,7 +256,12 @@ function LayoutMap({ pieces, ratio, brandId, hover, onHover }) {
         }
         return (
           <FitText key={p.i} className={`map-piece text${on}`} {...events} text={p.content} start={fontFor(p)}
-                   style={{ ...box, color: p.style?.color || "#111", fontWeight: p.style?.weight || 600,
+                   style={{ ...box, color: p.style?.color === "none" ? "transparent" : p.style?.color || "#111",
+                            WebkitTextStroke: p.style?.stroke ? `1px ${p.style.stroke}` : undefined,
+                            background: p.style?.highlight || undefined, fontWeight: p.style?.weight || 600,
+                            textTransform: { upper: "uppercase", lower: "lowercase", title: "capitalize" }[p.style?.case] || "none",
+                            letterSpacing: p.style?.tracking ? `${p.style.tracking}em` : undefined,
+                            transform: p.style?.rotation ? `rotate(${p.style.rotation}deg)` : undefined,
                             textAlign: p.style?.align || "left" }} />
         );
       })}
@@ -275,6 +317,7 @@ function VariantPlan({ k, plan, ratio, edit, assets, brandId, locked, onChange }
             {plan.insight && (<><dt>Insight</dt><dd>{plan.insight}</dd></>)}
             {plan.focal && (<><dt>Focal point</dt><dd>{plan.focal}</dd></>)}
             {plan.trend && (<><dt>Style</dt><dd>{plan.trend}</dd></>)}
+            {plan.inspiration && (<><dt>Borrows from</dt><dd>{plan.inspiration}</dd></>)}
           </dl>
 
           <label className="plan-block">
@@ -310,7 +353,7 @@ function VariantPlan({ k, plan, ratio, edit, assets, brandId, locked, onChange }
                 </label>
                 <div className="plan-meta">
                   <Swatch hex={p.style?.color} />
-                  {[p.style?.font, p.style?.weight, p.style?.align, p.style?.color, where(p.rect)].filter(Boolean).join(" · ")}
+                  {[p.style?.font, p.style?.weight, p.style?.align, p.style?.color, treatments(p.style), where(p.rect)].filter(Boolean).join(" · ")}
                 </div>
                 {p.why && <div className="plan-why">{p.why}</div>}
               </div>
@@ -348,7 +391,7 @@ function VariantPlan({ k, plan, ratio, edit, assets, brandId, locked, onChange }
                 <div key={p.i} {...row(p)}>
                   <div className="plan-meta">
                     <Swatch hex={p.style?.fill} />
-                    {[roleLabel(p.role), p.style?.shape, p.style?.fill, where(p.rect)].filter(Boolean).join(" · ")}
+                    {[roleLabel(p.role), p.style?.chart ? chartLabel(p.style.chart) : p.style?.shape, p.style?.fill, where(p.rect)].filter(Boolean).join(" · ")}
                   </div>
                   {p.why && <div className="plan-why">{p.why}</div>}
                 </div>

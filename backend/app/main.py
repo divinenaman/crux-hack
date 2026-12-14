@@ -27,6 +27,7 @@ app.mount("/files", StaticFiles(directory=str(config.WORKSPACE)), name="files")
 class BrandReq(BaseModel):
     id: str
     name: str = ""
+    typeset: str = "brand"
 
 
 class IngestReq(BaseModel):
@@ -85,7 +86,38 @@ def create_brand(req: BrandReq):
     bid = "".join(c if c.isalnum() or c in "_-" else "_" for c in req.id.lower())[:32]
     if not bid:
         raise HTTPException(400, "bad id")
-    b = store.create_brand(bid, req.name or bid)
+    from .brief import typesets
+
+    if req.typeset not in typesets.TYPESETS:
+        raise HTTPException(400, "unknown typography preset")
+    b = store.create_brand(bid, req.name or bid, typeset=req.typeset)
+    return b.model_dump()
+
+
+@app.get("/api/typesets")
+def list_typesets():
+    """The type presets a brand or a request can pick."""
+    from .brief import typesets
+
+    return typesets.options()
+
+
+class BrandPatch(BaseModel):
+    typeset: str
+
+
+@app.patch("/api/brands/{brand_id}")
+def patch_brand(brand_id: str, req: BrandPatch):
+    """Change the brand's default typography preset."""
+    from .brief import typesets
+
+    b = store.get_brand(brand_id)
+    if not b:
+        raise HTTPException(404, "brand not found")
+    if req.typeset not in typesets.TYPESETS:
+        raise HTTPException(400, "unknown typography preset")
+    b.typeset = req.typeset
+    store.save_brand(b)
     return b.model_dump()
 
 
@@ -489,8 +521,8 @@ class ChatMsgReq(BaseModel):
     text: str
 
 
-def _create_job(brand_id: str, brief: str, ratio: str, n: int) -> str:
-    return flow.create_job(brand_id, brief, ratio, n, "").id
+def _create_job(brand_id: str, brief: str, ratio: str, n: int, typeset: str = "") -> str:
+    return flow.create_job(brand_id, brief, ratio, n, "", typeset=typeset).id
 
 
 def _start_run(brand_id: str, job_id: str, ratio: str) -> None:
@@ -570,6 +602,7 @@ async def chat_upload(brand_id: str, chat_id: str, files: list[UploadFile] = Fil
 class ApproveReq(BaseModel):
     brief: str = Field("", max_length=4000)
     ratio: str = ""
+    typeset: str = ""
     variants: int = Field(0, ge=0, le=chat_mod.MAX_VARIANTS)
 
 
@@ -579,9 +612,14 @@ def approve_proposal(brand_id: str, chat_id: str, msg_id: str, req: ApproveReq):
     _chat_or_404(brand_id, chat_id)
     if req.ratio and req.ratio not in chat_mod.RATIOS:
         raise HTTPException(400, f"ratio must be one of {', '.join(chat_mod.RATIOS)}")
+    from .brief import typesets
+
+    if req.typeset and req.typeset not in typesets.TYPESETS:
+        raise HTTPException(400, "unknown typography preset")
     try:
         job_id = chat_mod.approve_proposal(brand_id, chat_id, msg_id, CHAT_STARTERS,
-                                           brief=req.brief, ratio=req.ratio, variants=req.variants or None)
+                                           brief=req.brief, ratio=req.ratio, variants=req.variants or None,
+                                           typeset=req.typeset)
     except chat_mod.ProposalError as e:
         raise HTTPException(409, str(e)) from e
     return {"ok": True, "job_id": job_id}

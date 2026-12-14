@@ -29,6 +29,56 @@ function textFrame(l, h) {
   return need > h ? { height: need, y: -(need - h) / 2 } : { height: h };
 }
 
+/** New words for a text layer: display runs keep their styling when the line
+ *  count is unchanged (one line per run); otherwise they fall back to plain text. */
+function editedStyle(style = {}, content = "") {
+  const out = { ...style, lines: undefined };
+  if (!style.runs?.length) return out;
+  const lines = String(content).split("\n");
+  if (lines.length !== style.runs.length) return { ...out, runs: undefined };
+  const upper = (r) => style.case === "upper" || r.text === r.text.toUpperCase();
+  return { ...out, runs: style.runs.map((r, i) => ({ ...r, text: upper(r) ? lines[i].toUpperCase() : lines[i] })) };
+}
+
+/** The family a run's font file was registered under (the file name). */
+function runFamily(r) {
+  const file = String(r.font_src || "").split("/").pop().replace(/\.[^.]+$/, "");
+  return `${file || r.font || "Figtree"}, ${r.font || "sans-serif"}, sans-serif`;
+}
+
+/**
+ * Display type as the server set it (layout/typeset.py): one Konva text per
+ * line at its exact size, tracking, outline, highlight and tilt.
+ * @param {{ layer: object, w: number, h: number, tick: number }} props
+ */
+function DisplayRuns({ layer, w, h, tick }) {
+  const rot = layer.style?.rotation || 0;
+  return (
+    <Group x={w / 2} y={h / 2} offsetX={w / 2} offsetY={h / 2} rotation={rot}>
+      {layer.style.runs.map((r, i) => {
+        const pad = r.size * 0.18;
+        return (
+          <Group key={`${i}-${tick}`} x={r.x + r.w / 2} y={r.y + r.size / 2} offsetX={r.w / 2} offsetY={r.size / 2} rotation={r.rotation || 0}>
+            {r.highlight && <Rect x={-pad} y={r.size * 0.05} width={r.w + 2 * pad} height={r.size * 1.07} fill={r.highlight} listening={false} />}
+            <Text
+              text={r.text}
+              fontSize={r.size}
+              fontFamily={runFamily(r)}
+              fontStyle={String(r.weight || 400)}
+              letterSpacing={r.tracking || 0}
+              fill={r.color || undefined}
+              stroke={r.stroke || undefined}
+              strokeWidth={r.stroke ? r.stroke_width * 2 : 0}
+              fillAfterStrokeEnabled
+              listening={false}
+            />
+          </Group>
+        );
+      })}
+    </Group>
+  );
+}
+
 export default function CanvasEditor({ job, manifest, variantId }) {
   const [layers, setLayers] = useState([]);
   const [sel, setSel] = useState(-1);
@@ -52,7 +102,10 @@ export default function CanvasEditor({ job, manifest, variantId }) {
 
   useEffect(() => {
     const srcs = new Set();
-    (manifest?.layers || []).forEach((l) => l.style?.font_src && srcs.add(l.style.font_src));
+    (manifest?.layers || []).forEach((l) => {
+      if (l.style?.font_src) srcs.add(l.style.font_src);
+      (l.style?.runs || []).forEach((r) => r.font_src && srcs.add(r.font_src));
+    });
     srcs.forEach((src) => {
       const name = String(src).split("/").pop().replace(/\.[^.]+$/, "");
       try {
@@ -120,7 +173,7 @@ export default function CanvasEditor({ job, manifest, variantId }) {
     const layer = layers.find((l, i) => i === sel && l.type === "text");
     if (!layer) return;
     const next = window.prompt("Edit text", layer.content);
-    if (next != null) update(sel, { content: next, style: { ...(layer.style || {}), lines: undefined } });
+    if (next != null) update(sel, { content: next, style: editedStyle(layer.style, next) });
   };
 
   const failCount = (variant?.best_report?.items || []).filter((i) => !i.pass).length;
@@ -178,7 +231,8 @@ export default function CanvasEditor({ job, manifest, variantId }) {
                 <Group key={i} x={x} y={y} draggable={!l.locked && !baked} onDragMove={(e) => moveTo(i, e.target.x(), e.target.y())} onDragEnd={(e) => moveTo(i, e.target.x(), e.target.y())} onClick={() => setSel(i)} onTap={() => setSel(i)} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(-1)}>
                   {(active || hovered) && <Rect width={w} height={h} stroke="#00a3e0" dash={[6, 4]} strokeWidth={2} />}
                   {!baked && l.role === "cta" && l.style?.draw_bg !== false && <Rect width={w} height={h} fill="#0b1a3a" cornerRadius={h / 2} />}
-                  {!baked && (
+                  {!baked && l.style?.runs?.length ? <DisplayRuns layer={l} w={w} h={h} tick={fontsTick} /> : null}
+                  {!baked && !l.style?.runs?.length && (
                     <Text
                       key={`t-${fontsTick}`}
                       text={(l.style?.lines?.length ? l.style.lines : String(l.content || "").split("\n")).join("\n")}
@@ -251,7 +305,7 @@ export default function CanvasEditor({ job, manifest, variantId }) {
                   {(l.content || l.asset_id || l.src || "").slice(0, 42)}
                 </div>
                 {sel === i && l.type === "text" && !l.baked && (
-                  <textarea value={l.content} onChange={(e) => update(i, { content: e.target.value, style: { ...(l.style || {}), lines: undefined } })} rows={3} style={{ width: "100%", marginTop: 6, font: "inherit", borderRadius: 6, border: "1px solid #dfe5f1", padding: 6 }} />
+                  <textarea value={l.content} onChange={(e) => update(i, { content: e.target.value, style: editedStyle(l.style, e.target.value) })} rows={3} style={{ width: "100%", marginTop: 6, font: "inherit", borderRadius: 6, border: "1px solid #dfe5f1", padding: 6 }} />
                 )}
               </div>
             ))}

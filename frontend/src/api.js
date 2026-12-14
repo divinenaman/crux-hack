@@ -18,7 +18,10 @@ const get = (url) => fetch(url).then(J);
 export const api = {
   health: () => get("/api/health"),
   brands: () => get("/api/brands"),
-  createBrand: (id, name) => post("/api/brands", { id, name }),
+  createBrand: (id, name, typeset = "brand") => post("/api/brands", { id, name, typeset }),
+  setBrandTypeset: (bid, typeset) =>
+    fetch(`/api/brands/${bid}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ typeset }) }).then(J),
+  typesets: () => get("/api/typesets"),
   brand: (bid) => get(`/api/brands/${bid}`),
   ingest: (bid, root) => post(`/api/brands/${bid}/ingest`, { root }),
   ingestStatus: (bid) => get(`/api/brands/${bid}/ingest_status`),
@@ -50,8 +53,8 @@ export const api = {
   newChat: (bid) => post(`/api/brands/${bid}/chats`),
   chat: (bid, cid, after = 0) => get(`/api/brands/${bid}/chats/${cid}?after=${after}`),
   chatSend: (bid, cid, text) => post(`/api/brands/${bid}/chats/${cid}/messages`, { text }),
-  approveProposal: (bid, cid, mid, { brief, ratio, variants }) =>
-    post(`/api/brands/${bid}/chats/${cid}/proposals/${mid}/approve`, { brief, ratio, variants }),
+  approveProposal: (bid, cid, mid, { brief, ratio, variants, typeset }) =>
+    post(`/api/brands/${bid}/chats/${cid}/proposals/${mid}/approve`, { brief, ratio, variants, typeset }),
   generateFromPlan: (bid, cid, mid, edits) =>
     post(`/api/brands/${bid}/chats/${cid}/proposals/${mid}/generate`, { edits }),
   chatFocus: (bid, cid, job_id, draft) => post(`/api/brands/${bid}/chats/${cid}/focus`, { job_id, draft }),

@@ -44,6 +44,17 @@ def test_copy_is_never_resized_and_is_locked_in_a_layout_first_design():
     assert b.placements[0].rect == [0.5, 0.5, 0.4, 0.1]  # the scene was painted around it
 
 
+def test_layout_first_copy_moves_only_to_clear_a_face_and_only_a_little():
+    b = brief()
+    refused = []
+    refine.apply_fixes(b, [{"id": "copy", "x": 0.45, "y": 0.4, "why": "more balanced"}], "layout", refused=refused)
+    assert b.placements[0].rect[:2] == [0.5, 0.5] and "only to clear a face" in refused[0]
+    refine.apply_fixes(b, [{"id": "copy", "x": 0.5, "y": 0.2, "why": "headline covers the girl's face"}], "layout")
+    assert b.placements[0].rect[:2] == [0.5, 0.5]  # 0.3 away: too far for a layout-first nudge
+    refine.apply_fixes(b, [{"id": "copy", "x": 0.5, "y": 0.35, "scale": 1.3, "why": "clear the person's face"}], "layout")
+    assert b.placements[0].rect == [0.5, 0.35, 0.4, 0.1]  # moved, same size
+
+
 def test_layout_first_art_only_nudges():
     b = brief()
     refine.apply_fixes(b, [{"id": "art1", "x": 0.6, "y": 0.3}], "layout")  # 0.5 away: refused

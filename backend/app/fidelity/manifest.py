@@ -13,12 +13,16 @@ Konva renders what the layout proof judged.
 """
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from .. import store
 from ..fidelity.typo import as_int, as_line_gap, as_weight, fit_text_block
+from ..layout import typeset
 from ..layout.canvas import DEFAULT_TEXT_COLOR, asset_paste_box, canvas_size
 from ..models import Brief, Layer, Manifest, Placement
+
+log = logging.getLogger("crux.manifest")
 
 Z_ORDER = {"shape": 0, "image": 1, "text": 2}
 
@@ -60,7 +64,29 @@ def _font_style(p: Placement, W: int, H: int) -> dict:
     out["lines"] = fit["lines"]
     out["lineGap"] = fit["line_gap"]
     out["lineHeight"] = fit["line_gap"]
+    if typeset.is_styled(st):  # display type: the editor draws these runs exactly as the composite does
+        runs = typeset.layout_runs(p.content, st, w_px, h_px, typeset.font_path_resolver(fp))
+        out["runs"] = typeset.runs_for_manifest(runs)
+        out["rotation"] = float(st.get("rotation") or 0)
+        for key in ("case", "tracking", "stroke", "strokeWidth", "highlight", "stack"):
+            if key in st:
+                out[key] = st[key]
     return out
+
+
+def _chart_png(bg_path: str, variant_id: str, index: int, spec: dict, bbox: list[float]) -> str:
+    """The chart drawn to a PNG next to the background; "" when it cannot be."""
+    from ..layout.charts import render_chart
+
+    if not spec or not bg_path:
+        return ""
+    out = Path(bg_path).parent / f"{variant_id}_chart{index}.png"
+    try:
+        render_chart(spec, max(1, int(bbox[2])), max(1, int(bbox[3]))).save(out)
+    except (OSError, ValueError, KeyError) as e:
+        log.warning("chart layer not written for %s: %s", variant_id, e)
+        return ""
+    return str(out)
 
 
 def build_manifest(brand_id: str, job_id: str, variant_id: str, bg_path: str, brief: Brief) -> Manifest:
@@ -74,6 +100,12 @@ def build_manifest(brand_id: str, job_id: str, variant_id: str, bg_path: str, br
         x, y, w, h = [float(v) for v in p.rect]
         bbox = [x * W, y * H, w * W, h * H]
         st = dict(p.style or {})
+        if p.kind == "shape" and st.get("shape") == "chart":
+            src = _chart_png(bg_path, variant_id, len(layers), st.get("chart") or {}, bbox)
+            if src:  # the editor shows the exact chart the composite drew
+                layers.append(Layer(type="image", role=p.role, src=src, bbox=bbox, locked=False,
+                                    style={"chart": st.get("chart"), "fit": "fill", "placed_by": "layout"}))
+            continue
         if p.kind == "shape":
             layers.append(
                 Layer(

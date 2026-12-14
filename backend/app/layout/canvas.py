@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from .. import store
 from ..fidelity.typo import as_int, as_line_gap, as_weight, fit_asset_box, fit_text_block, load_font, resolve_font_path
+from . import charts, typeset
 from ..models import Brief, Placement
 
 RATIO_SIZE = {"1:1": (1024, 1024), "4:5": (1024, 1280), "9:16": (1024, 1536), "16:9": (1536, 1024)}
@@ -87,10 +88,14 @@ def _draw_rect(im: Image.Image, x: float, y: float, w: float, h: float, fill, st
         d.rectangle([x, y, x + w, y + h], fill=fill, outline=stroke, width=2 if stroke else 0)
 
 
-def _draw_shape(im: Image.Image, p: Placement, W: int, H: int, fill, stroke=None, width=0):
+def _draw_shape(im: Image.Image, p: Placement, W: int, H: int, fill, stroke=None, width=0, silhouette=False):
     x, y, w, h = _rect_px(p.rect, W, H)
     st = p.style or {}
     shape = str(st.get("shape") or "rect").lower()
+    if shape == "chart":  # infographic data, drawn from exact numbers
+        if st.get("chart"):
+            charts.draw_chart(im, st["chart"], (x, y, w, h), silhouette=silhouette)
+        return
     rot = float(st.get("rotation") or 0)
 
     def _paint(d: ImageDraw.ImageDraw, x0: float, y0: float):
@@ -176,6 +181,11 @@ def _draw_text(im: Image.Image, p: Placement, brief: Brief, W: int, H: int, silh
     x, y, w, h = _rect_px(p.rect, W, H)
     st = p.style or {}
     if w < 4 or h < 4:
+        return
+    if typeset.is_styled(st):  # display treatments: case, tracking, stroke, highlight, tilt, stacked lines
+        runs = typeset.layout_runs(p.content, st, w, h, typeset.font_path_resolver(_font_path(brief, st)))
+        mode = "silhouette" if silhouette else "wireframe" if wireframe else ""
+        typeset.draw_runs(im, runs, (x, y, w, h), float(st.get("rotation") or 0), mode)
         return
     fp = _font_path(brief, st)
     weight = as_weight(st.get("weight"))
@@ -338,6 +348,7 @@ def render_layout(brief: Brief, out_path: Path | str, brand_id: str = "", mode: 
                     fill=(0, 0, 0) if silhouette else _paint_color((p.style or {}).get("fill"), (204, 204, 204)),
                     stroke=None if silhouette else _paint_color((p.style or {}).get("stroke")),
                     width=as_int((p.style or {}).get("strokeWidth"), 0),
+                    silhouette=silhouette,
                 )
         elif p.kind == "image":
             a = catalog.get(p.asset_id)

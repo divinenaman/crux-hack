@@ -53,7 +53,9 @@ def det_check(brief: Brief) -> list[CriticItem]:
             legal = (
                 p.kind == "shape"
                 and _covers(p.rect, t.rect, frac=0.55)
-                and ("cta" in t.role and "cta" in p.role or p.role.endswith("_pill") or (p.style or {}).get("shape") in ("pill", "rect", "circle"))
+                and ("cta" in t.role and "cta" in p.role or p.role.endswith("_pill")
+                     or (p.style or {}).get("shape") in ("pill", "rect", "circle")
+                     or ((p.style or {}).get("chart") or {}).get("type") == "donut")  # the value in its ring
             )
             if not legal:
                 bad.append(f"{t.role}×{p.role}")

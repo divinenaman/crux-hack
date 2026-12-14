@@ -12,7 +12,9 @@ what every piece looks like and where it was meant to live.
 
 Limits that keep a bad answer from breaking a design:
 - copy is never resized (type sizes come from the design system) and is locked
-  in layout-first designs (the scene was painted around it, cards included);
+  in layout-first designs (the scene was painted around it, cards included),
+  except to clear a face, a person or the focal subject the painter put under
+  it (then it moves at most LAYOUT_FIRST_MAX_MOVE, like art);
 - in layout-first designs art moves at most LAYOUT_FIRST_MAX_MOVE per round
   (its painted stage is where it was planned);
 - a fix that leaves the canvas margins or overlaps another unit is skipped;
@@ -38,6 +40,8 @@ MIN_SCALE, MAX_SCALE = 0.5, 1.5
 MIN_LOGO_SCALE = 0.25  # a logo planned as a giant hero may need to become a sign-off
 MARGIN = 0.03
 LAYOUT_FIRST_MAX_MOVE = 0.2
+# a locked copy unit may move when the fix clears what the painter put under it
+CLEARS_SUBJECT = re.compile(r"\b(face|faces|person|people|subject|head|body|character|portrait|eyes)\b", re.I)
 
 JUDGE_SYSTEM = """You are a senior art director reviewing a finished social post: a painted background
 with the real design units (copy, brand art, logo) laid on top. A faint grid marks positions: 0.0 is the
@@ -147,7 +151,9 @@ def _units_text(units: dict[str, list[Placement]], catalog: dict, locked: set[st
             if len(ways) > 1:
                 d["role"], d["colorway"], d["colorways"] = img.role, a.colorway, ways
         if uid in locked:
-            d["locked"] = "position fixed: the scene was painted around it"
+            d["locked"] = ("position fixed: the scene was painted around it; it may move (at most "
+                           f"{LAYOUT_FIRST_MAX_MOVE}) only to clear a face, a person or the focal subject, "
+                           "and the fix's why must say so")
         rows.append(d)
     return json.dumps(rows)
 
@@ -189,8 +195,8 @@ def apply_fixes(
                 proposed.pop(uid, None)
                 notes.append(f"refine: dropped {_name(uid, unit, catalog)} ({why})")
             continue
-        if uid in locked:
-            refused.append(f"{uid}: locked, it cannot move")
+        if uid in locked and not CLEARS_SUBJECT.search(why):
+            refused.append(f"{uid}: locked, it moves only to clear a face, a person or the focal subject")
             continue
         x, y, w, h = _bounds(unit)
         low = MIN_LOGO_SCALE if uid == "logo" else MIN_SCALE

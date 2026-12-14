@@ -91,7 +91,8 @@ def _cohort_to_brief(job: Job, c: Cohort) -> Brief:
     return brief
 
 
-def create_job(brand_id: str, use_case: str, ratio: str = "1:1", n_variants: int = 4, folder: str = "") -> Job:
+def create_job(brand_id: str, use_case: str, ratio: str = "1:1", n_variants: int = 4, folder: str = "",
+               typeset: str = "") -> Job:
     import uuid
 
     job = Job(
@@ -101,6 +102,7 @@ def create_job(brand_id: str, use_case: str, ratio: str = "1:1", n_variants: int
         use_case=use_case,
         ratio=ratio,
         n_variants=max(1, min(6, n_variants)),
+        typeset=typeset,
     )
     store.save_job(brand_id, job)
     return job
@@ -113,7 +115,8 @@ def _design_concepts(job: Job, grammar, n_var: int) -> list[Cohort]:
     for attempt in range(2):
         try:
             cohorts = plan_cohorts_llm(job.brand_id, job.use_case, grammar, n=n_var, folder=job.folder,
-                                       trajectories=config.TRAJECTORIES, ratio=job.ratio)
+                                       trajectories=config.TRAJECTORIES, ratio=job.ratio,
+                                       typeset=job.typeset or _brand_typeset(job.brand_id))
         except Exception as e:
             _log(job, f"design planning failed ({str(e)[:80]})")
         if cohorts:
@@ -123,6 +126,43 @@ def _design_concepts(job: Job, grammar, n_var: int) -> list[Cohort]:
     if not cohorts:
         raise RuntimeError("the planner returned no usable concept (no brand elements, or the model is unavailable)")
     return cohorts
+
+
+def _brand_typeset(brand_id: str) -> str:
+    brand = store.get_brand(brand_id)
+    return brand.typeset if brand else "brand"
+
+
+def _settle_layout(brief: Brief, brand_id: str) -> list[str]:
+    """The design system (grid, margins, type sizes, pill hug, logo spot), the
+    hard failures fixed, then the system again: the layout that gets painted.
+    Mutates brief; returns notes for the job log."""
+    from .layout import system
+    from .layout.judge import fix_collisions
+
+    brief.placements = system.apply(brief, brand_id=brand_id).placements
+    fixed, notes = fix_collisions(brief, store.load_catalog(brand_id))
+    if fixed is not brief:
+        brief.placements, brief.bg_fields = fixed.placements, fixed.bg_fields
+        brief.placements = system.apply(brief, brand_id=brand_id).placements
+    return notes
+
+
+def settle_plans(job: Job) -> None:
+    """Run the layout system on each layout-first plan, so the plan the user
+    reviews is the layout that will be painted (not the planner's raw boxes).
+    Background-first plans are placed on their painting, so they stay as planned."""
+    for c in job.plans:
+        if c.trajectory == "bg":
+            continue
+        brief = _cohort_to_brief(job, c.model_copy(deep=True))
+        try:
+            for n in _settle_layout(brief, job.brand_id):
+                _log(job, f"{c.name}: {n}")
+        except Exception as e:  # the raw plan is still a usable plan
+            _log(job, f"{c.name}: layout system skipped ({str(e)[:60]})")
+            continue
+        c.placements, c.bg_fields = brief.placements, brief.bg_fields
 
 
 def plan_job(job_id: str, brand_id: str) -> Job:
@@ -136,6 +176,7 @@ def plan_job(job_id: str, brand_id: str) -> Job:
     try:
         t0 = time.time()
         job.plans = _design_concepts(job, store.load_grammar(brand_id), max(1, min(6, job.n_variants or 2)))
+        settle_plans(job)
         job.status = "planned"
         _log(job, f"planned {len(job.plans)} concepts in {time.time() - t0:.1f}s — waiting for approval")
     except Exception as e:
@@ -270,16 +311,12 @@ def run_job(job_id: str, brand_id: str | None = None, ratio: str | None = None) 
         #    hard failures (hidden or overlapping text) fixed, then the system again ──
         _stage(vid, "design system: grid, type scale, spacing")
         try:
-            from .layout import system
-            from .layout.judge import fix_collisions
-
-            brief.placements = system.apply(brief, brand_id=bid).placements
-            fixed, notes = fix_collisions(brief, store.load_catalog(bid))
-            if fixed is not brief:
-                brief.placements, brief.bg_fields = fixed.placements, fixed.bg_fields
-                brief.placements = system.apply(brief, brand_id=bid).placements
-            for n in notes:
+            for n in _settle_layout(brief, bid):
                 _log(job, f"{vid}: {n}")
+            if job.plans and i < len(job.plans) and brief.trajectory != "bg":
+                with _lock:  # the plan card shows the layout that was actually painted
+                    job.plans[i].placements = [q.model_copy(deep=True) for q in brief.placements]
+                    job.plans[i].bg_fields = [f.model_copy(deep=True) for f in brief.bg_fields or []]
         except Exception as e:  # the plan as drawn is still usable
             _log(job, f"{vid}: layout system skipped ({str(e)[:60]})")
 

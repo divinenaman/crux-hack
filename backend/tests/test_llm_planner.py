@@ -1,9 +1,17 @@
 """The LLM creative director: the request verbatim, freedom inside the brand, no template fallback."""
 import json
 
+import pytest
+
 from app import llm, store
 from app.brief import fastplan
 from app.models import Asset, Grammar
+
+@pytest.fixture(autouse=True)
+def no_idea_round(monkeypatch):
+    """These tests look at the design calls; the idea round has its own tests."""
+    monkeypatch.setattr(fastplan, "ideate", lambda *a, **k: [])
+
 
 DESIGN = {
     "name": "Streak hero",

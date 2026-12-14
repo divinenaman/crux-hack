@@ -28,6 +28,9 @@ def _region(lum: np.ndarray, rect: list[float]) -> np.ndarray:
     return lum[y0:y1, x0:x1]
 
 
+LOGO_MIN_CONTRAST = 1.6  # below this the planned logo colour vanishes into the paint
+
+
 def fit_logo_colorway(bg_path: str, brief: Brief, catalog: list) -> list[str]:
     """Each placed logo takes the colourway variant that contrasts most with
     the pixels actually painted under it (a green logo on green grass vanishes)."""
@@ -51,7 +54,9 @@ def fit_logo_colorway(bg_path: str, brief: Brief, catalog: list) -> list[str]:
             return (max(ls, under) + 0.05) / (min(ls, under) + 0.05)
 
         best = max(sibs, key=score)
-        if best.id != a.id and score(best) > score(a) * 1.2:
+        # the planned colourway is what the user approved: it changes only when it
+        # cannot be seen on the painting (a brand-green mark on white is ~2:1, and fine)
+        if best.id != a.id and score(a) < LOGO_MIN_CONTRAST and score(best) > score(a) * 1.2:
             for s in brief.slots:  # the selected-assets sheet shows what actually ships
                 if s.asset_id == a.id:
                     s.asset_id = best.id

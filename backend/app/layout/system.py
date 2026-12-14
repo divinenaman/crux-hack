@@ -20,6 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..fidelity.typo import as_int, as_line_gap, as_weight, fit_text_block, load_font
+from . import typeset
 from ..models import Brief, Placement
 from .canvas import _font_path, canvas_size
 
@@ -28,6 +29,7 @@ GUTTER = 0.02  # space between an icon and the text beside it
 CARD_INSET = 0.03
 PILL_PAD_X, PILL_PAD_Y = 0.035, 0.016
 GAP = 0.014  # rhythm unit between stacked blocks
+LOGO_MAX_SLIDE = 0.15  # a blocked logo slides this far at most before it goes to a corner
 STACK_BREAK = 0.12  # blocks further apart than this are separate groups
 COPY_BREAK = 0.3  # ...except the copy itself (headline/sub/body/cta): one block unless far apart
 COPY_ROLES = {"headline", "sub", "body", "cta"}
@@ -67,7 +69,31 @@ def _block_h(fit: dict) -> float:
     return (n - 1) * fit["size"] * fit["line_gap"] + fit["size"] * 1.05
 
 
+def _set_display(brief: Brief, t: Placement, W: int, H: int, shrink: int, floor: int) -> dict:
+    """Display type: set by the typeset layout, stepped down `shrink` times when
+    it collides, then the box shrink-wrapped to the block it actually fills."""
+    runs = _runs(brief, t, W, H)
+    if shrink and runs:
+        scale0 = ((t.style or {}).get("stack") or [{}])[0].get("scale", 1.0)
+        base = runs[0].size / scale0
+        t.style = {**t.style, "size": max(floor, int(base * STEP_DOWN ** shrink))}
+        runs = _runs(brief, t, W, H)
+    if runs:
+        top = min(r.y for r in runs) / H
+        bottom = max(r.y + r.size * 1.05 for r in runs) / H
+        t.rect = [t.rect[0], t.rect[1] + top, t.rect[2], max(0.01, bottom - top)]
+    return {"runs": runs}
+
+
+def _runs(brief: Brief, t: Placement, W: int, H: int):
+    st = t.style or {}
+    return typeset.layout_runs(t.content, st, t.rect[2] * W, t.rect[3] * H,
+                               typeset.font_path_resolver(_font_path(brief, st)))
+
+
 def _ink_w(brief: Brief, p: Placement, fit: dict) -> float:
+    if "runs" in fit:
+        return max((r.w for r in fit["runs"]), default=0.0)
     st = p.style or {}
     f = load_font(_font_path(brief, st), fit["size"], as_weight(st.get("weight")))
     return max(f.getlength(ln) for ln in (fit["lines"] or [p.content]))
@@ -296,8 +322,13 @@ def _apply_once(brief: Brief, brand_id: str, shrink: dict[str, int]) -> Brief:
     for t in texts:
         t.content = _drawable(t.content, _font_path(brief, t.style or {}))
 
-    # 3. type: one size per role that fits its box
-    sizes = _type_sizes(brief, texts, W, H)
+    # 3. type: one size per role that fits its box (display type with
+    #    treatments is set by layout/typeset.py: its own fit, shrink-wrapped)
+    #    Styled single-run text (caps, tracking, outline...) still takes its
+    #    role's size, so labels match and keep their gaps; only a stack (per-line
+    #    scales) sizes itself to its box.
+    stacked = {id(t) for t in texts if typeset.is_styled(t.style) and (t.style or {}).get("stack")}
+    sizes = _type_sizes(brief, [t for t in texts if id(t) not in stacked], W, H)
     floor = max(MIN_PX, round(min(W, H) * MIN_FRAC))
     for r, n in shrink.items():
         if r in sizes:
@@ -305,6 +336,13 @@ def _apply_once(brief: Brief, brand_id: str, shrink: dict[str, int]) -> Brief:
                 sizes[r] = max(floor if r != "source" else MIN_PX, int(sizes[r] * STEP_DOWN))
     fits = {}
     for t in texts:
+        if id(t) in stacked:
+            fits[id(t)] = _set_display(brief, t, W, H, shrink.get(_base(t.role), 0), floor)
+            continue
+        if typeset.is_styled(t.style):  # the role size is its ceiling; it shrinks further only to fit
+            t.style = {**(t.style or {}), "size": sizes[_base(t.role)]}
+            fits[id(t)] = _set_display(brief, t, W, H, 0, floor)
+            continue
         t.style = {**(t.style or {}), "size": sizes[_base(t.role)]}
         fits[id(t)] = _fit(brief, t, W, H, size=sizes[_base(t.role)])
         t.rect = [t.rect[0], t.rect[1], t.rect[2], _block_h(fits[id(t)]) / H]
@@ -350,12 +388,23 @@ def _overlaps_any(rect: list[float], others: list[Placement]) -> float:
 
 
 def _free_corner(logo: Placement, ps: list[Placement]) -> list[float]:
-    """Keep the logo where it is if it is clear; else the nearest clear corner
-    of the safe area at the same size (least-covered corner if none is clear)."""
+    """Keep the logo where it is if it is clear; else slide it up or down at
+    the same x (a centred sign-off stays centred) just past what it hits; else
+    the nearest clear corner of the safe area at the same size (least-covered
+    corner if none is clear)."""
     others = [p for p in ps if p is not logo]
     if _overlaps_any(logo.rect, others) <= 1e-6:
         return logo.rect
-    _, _, w, h = logo.rect
+    x, y, w, h = logo.rect
+    slides = []
+    for o in others:
+        _, oy, _, oh = o.rect
+        for ny in (oy + oh + GAP, oy - GAP - h):  # just below it, just above it
+            if MARGIN - 1e-9 <= ny <= 1 - MARGIN - h + 1e-9:
+                slides.append([x, ny, w, h])
+    clear = [r for r in slides if _overlaps_any(r, others) <= 1e-6 and abs(r[1] - y) <= LOGO_MAX_SLIDE]
+    if clear:
+        return min(clear, key=lambda r: abs(r[1] - y))
     corners = [[MARGIN, MARGIN, w, h], [1 - MARGIN - w, MARGIN, w, h],
                [MARGIN, 1 - MARGIN - h, w, h], [1 - MARGIN - w, 1 - MARGIN - h, w, h]]
     cx, cy = logo.rect[0] + w / 2, logo.rect[1] + h / 2

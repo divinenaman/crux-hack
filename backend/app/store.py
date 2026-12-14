@@ -94,8 +94,8 @@ def save_brand(brand: Brand):
         _write_json(config.brand_dir(brand.id) / "brand.json", brand.model_dump())
 
 
-def create_brand(brand_id: str, name: str = "", source_root: str = "") -> Brand:
-    b = Brand(id=brand_id, name=name or brand_id, created=time.time(), source_root=source_root)
+def create_brand(brand_id: str, name: str = "", source_root: str = "", typeset: str = "brand") -> Brand:
+    b = Brand(id=brand_id, name=name or brand_id, created=time.time(), source_root=source_root, typeset=typeset)
     save_brand(b)
     return b
 

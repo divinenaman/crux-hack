@@ -15,6 +15,9 @@ from pathlib import Path
 
 from .. import config, llm
 from ..brief.placements import is_dark
+from .. import brand_colors
+
+LOGO_LIGHT = 0.6  # a logo lighter than this needs a dark area; any other a pale one
 from ..models import Brief
 
 _BG_FORBID = (
@@ -186,6 +189,23 @@ def _where(rect: list[float]) -> str:
     return "centre" if v == "middle" and hz == "centre" else f"{v} {hz}" if v != "middle" else f"middle {hz}"
 
 
+def _logo_lines(brief: Brief, brand_id: str = "") -> list[str]:
+    """Where the logo sits and the plain backdrop its planned colour needs, so
+    the approved colourway reads on the painting and is kept."""
+    from .. import store
+
+    lines = []
+    for p in brief.placements or []:
+        if p.kind != "image" or "logo" not in p.role:
+            continue
+        a = store.get_asset(brand_id, p.asset_id) if brand_id else None
+        ink = (a.colors or [""])[0] if a else ""
+        tone = ("dark" if brand_colors.luminance(ink) > LOGO_LIGHT else "pale") if ink else "plain"
+        lines.append(f"At the {_where(p.rect)}: the brand logo ({ink or 'its own colour'}) sits there: keep that "
+                     f"area {tone}, even and uncluttered, never the logo's own hue, nothing painted behind it.")
+    return lines
+
+
 def _foreground_lines(brief: Brief, brand_id: str = "") -> list[str]:
     """What is composited on top and where, so the scene can support it:
     calm under each piece, light and mood that relate to it."""
@@ -202,6 +222,7 @@ def _foreground_lines(brief: Brief, brand_id: str = "") -> list[str]:
         contrast = (f" Keep the colours right around that spot in strong contrast with {cols} (never the same hue).") if cols else ""
         lines.append(f"At the {_where(p.rect)} (about {size}% of the canvas): {stage_setting(p, name)}; the scene's "
                      f"light and mood lead toward it.{contrast}")
+    lines += _logo_lines(brief, brand_id)
     for p in brief.placements or []:
         if p.kind == "shape" and str((p.style or {}).get("fill") or "none").lower() not in ("none", "transparent", ""):
             # never name the card or button: told 'a white card sits here', the model paints one
@@ -261,11 +282,12 @@ def bg_prompt(brief: Brief, grammar=None, brand_id: str = "") -> str:
     No coordinates or colour boxes: the planner already wrote where the scene stays calm."""
     lines = _scene_lines(brief, grammar, brand_id) + [
         "BACKGROUND ONLY. The attached image is the finished ad's layout: the real copy, artwork and logo "
-        "on a blank canvas. The blank (white or see-through) canvas is EMPTY, not a colour to keep: paint "
+        "on a blank canvas. The blank (white) canvas is EMPTY, not a colour to keep: paint "
         "one coherent, polished, full-bleed scene across the whole canvas, edge to edge. The application "
         "composites the exact pieces back on top.",
         "Use the layout only to see where the pieces sit: never redraw, copy or restyle any of them; keep "
         "the area behind each text calm and in contrast with its colour so it reads once placed.",
+        *_logo_lines(brief, brand_id),
         _BG_FORBID,
     ]
     return "\n".join(lines)
@@ -299,13 +321,58 @@ def fill_background(
     except Exception as e:  # the plan's own prompt still paints without the brand grammar
         log.warning("fill: brand grammar unavailable for %s (%s)", brand_id, str(e)[:80])
     prompt = fieldmap_prompt(brief, grammar, brand_id) if config.FILL_REFERENCE == "fieldmap" else bg_prompt(brief, grammar, brand_id)
+    flatten_reference(wire)
     if on_prepared:
         on_prepared(prompt, str(wire))
-    raw = llm.edit_image(prompt, wire, size=_size_str(getattr(brief, "ratio", "1:1")), strength=0.8)
+    raw = llm.edit_image(prompt, wire, size=_size_str(getattr(brief, "ratio", "1:1")), strength=0.8,
+                         background="opaque")
+    raw, holes = opaque_scene(raw)
+    if holes:
+        log.warning("fill: painter left %.0f%% of the canvas see-through; filled with the scene tone", holes * 100)
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(raw)
     return str(out), prompt, str(wire)
+
+
+REFERENCE_CANVAS = (255, 255, 255)  # the blank the painter is told to paint over
+SEE_THROUGH = 128  # alpha below this counts as a hole
+
+
+def flatten_reference(path: Path | str, canvas: tuple[int, int, int] = REFERENCE_CANVAS) -> None:
+    """Put the layout on a solid canvas. A see-through reference invites the
+    painter to keep the see-through areas, which composite as black holes."""
+    from PIL import Image
+
+    im = Image.open(path).convert("RGBA")
+    base = Image.new("RGBA", im.size, canvas + (255,))
+    Image.alpha_composite(base, im).convert("RGB").save(path)
+
+
+def opaque_scene(png: bytes) -> tuple[bytes, float]:
+    """The painted scene with no see-through pixels, and the share that were.
+    Holes are filled with a heavy blur of the scene around them, so they read
+    as soft light rather than black."""
+    from io import BytesIO
+
+    from PIL import Image, ImageFilter
+
+    im = Image.open(BytesIO(png)).convert("RGBA")
+    alpha = im.getchannel("A")
+    hist = alpha.histogram()
+    holes = sum(hist[:SEE_THROUGH]) / (im.width * im.height)
+    if holes == 0:
+        return png, 0.0
+    solid = alpha.point(lambda a: 255 if a >= SEE_THROUGH else 0)
+    rgb = im.convert("RGB")
+    opaque = [px for px, a in zip(rgb.resize((64, 64)).getdata(), solid.resize((64, 64)).getdata()) if a]
+    tone = tuple(sum(c[i] for c in opaque) // len(opaque) for i in range(3)) if opaque else REFERENCE_CANVAS
+    filler = Image.composite(rgb, Image.new("RGB", im.size, tone), solid)
+    filler = filler.filter(ImageFilter.GaussianBlur(max(im.size) // 12))
+    out = Image.composite(rgb, filler, solid)
+    buf = BytesIO()
+    out.save(buf, format="PNG")
+    return buf.getvalue(), holes
 
 
 def composite_back(src_path: Path | str, edited_png: bytes, mask_path: Path | str, out_path: Path | str) -> None:

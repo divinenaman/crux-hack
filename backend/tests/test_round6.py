@@ -106,3 +106,15 @@ def test_a_title_that_would_run_into_the_cards_is_stepped_down():
                           T("sub", [0.06, 0.15, 0.88, 0.04], "Small habits, global impact"),
                           T("stat", [0.1, 0.3, 0.5, 0.1], "5 min")))
     assert judge.hard_failures(out) == []
+
+
+def test_a_centred_logo_under_a_growing_pill_slides_down_and_stays_centred():
+    # chat aac45d3d25: the pill hugs its label, grows onto the logo, and the
+    # logo used to jump to the bottom-left corner
+    pill = Placement(kind="shape", role="cta_pill", rect=[0.2, 0.83, 0.6, 0.07], style={"fill": "#58CC02", "shape": "pill"})
+    label = T("cta", [0.2, 0.83, 0.6, 0.07], "Start your streak")
+    logo = Placement(kind="image", role="logo", rect=[0.35, 0.91, 0.3, 0.07], asset_id="logo")
+    out = system.apply(mk(T("headline", [0.1, 0.03, 0.8, 0.12], "Learn a language in 2027"), pill, label, logo))
+    lg = next(p for p in out.placements if p.role == "logo")
+    assert abs(lg.rect[0] + lg.rect[2] / 2 - 0.5) < 0.01  # still centred
+    assert not [f for f in judge.hard_failures(out) if "logo" in f]

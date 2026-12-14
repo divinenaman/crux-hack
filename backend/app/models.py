@@ -7,6 +7,7 @@ class Brand(BaseModel):
     name: str = ""
     created: float = 0.0
     source_root: str = ""
+    typeset: str = "brand"  # type preset (brief/typesets.py); a request may pick another
 
 
 class Asset(BaseModel):
@@ -175,6 +176,7 @@ class Brief(BaseModel):
     design_language: dict[str, str] = {}  # mood, typography, shapes, imagery (the director's design language)
     composition: str = ""  # how the pieces are arranged: reading order, balance, open space
     palette_roles: list[dict[str, str]] = []  # [{hex, use}]: what each colour does
+    inspiration: str = ""  # the recipe the concept borrows its craft from (brief/recipes.json)
     bg_prompt: str = ""  # the planner's own prompt for the background painting
     palette: list[str] = []  # the colours this design uses, dominant first
     focal: str = ""  # the single thing the eye lands on first
@@ -205,6 +207,7 @@ class Cohort(BaseModel):
     design_language: dict[str, str] = {}  # mood, typography, shapes, imagery (the director's design language)
     composition: str = ""  # how the pieces are arranged: reading order, balance, open space
     palette_roles: list[dict[str, str]] = []  # [{hex, use}]: what each colour does
+    inspiration: str = ""  # the recipe the concept borrows its craft from (brief/recipes.json)
     bg_prompt: str = ""  # the planner's own prompt for the background painting
     palette: list[str] = []  # the colours this design uses, dominant first
     focal: str = ""  # the single thing the eye lands on first
@@ -302,6 +305,7 @@ class Job(BaseModel):
     n_variants: int = 4
     status: Literal["pending", "planning", "planned", "briefing", "composing", "judging", "fixing", "selecting", "delivering", "editing", "done", "failed"] = "pending"
     variants: list[Variant] = []
+    typeset: str = ""  # type preset for this request ("" = the brand's)
     plans: list[Cohort] = []  # approved concepts (chat: planned, reviewed and edited before any painting)
     trail: list[TrailItem] = []
     edits: list[EditDraft] = []
